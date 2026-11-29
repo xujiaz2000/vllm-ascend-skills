@@ -1,0 +1,4 @@
+interface:
+  display_name: "vLLM Ascend 精度测试"
+  short_description: "先确认数据集与采样参数，再用 AISBench 评估精度、核验覆盖并返回日志"
+  default_prompt: "$vllm-ascend-acc-tester 通过 /srv/model/start_service.sh 拉起模型服务，跑 GPQA-Diamond 全集精度测试，AISBench 输出保存至 /mnt/share/evals/gpqa。"
