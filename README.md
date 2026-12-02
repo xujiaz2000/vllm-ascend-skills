@@ -6,7 +6,7 @@
 | --- | --- |
 | [vllm-ascend-model-deployer](skills/vllm-ascend-model-deployer/SKILL.md) | 根据模型对应的官方指南在远程服务器创建容器、对齐源码版本、按需适配并启动推理服务。执行前列出计划供核对，部署后用真实请求验收。 |
 | [vllm-ascend-profiler](skills/vllm-ascend-profiler/SKILL.md) | 按确认的测试负载、触发时机和时长采集 NPU profiling，使用 TorchNPU 离线解析，逐个 rank 验证并给出时间线路径。 |
-| [vllm-ascend-perf-tester](skills/vllm-ascend-perf-tester/SKILL.md) | 使用 AISBench 做基础稳态压测，或通过预热共享前缀测纯 D 的 TPOT 和系统输出吞吐。按确认的负载执行，返回宿主机日志路径。 |
+| [vllm-ascend-perf-tester](skills/vllm-ascend-perf-tester/SKILL.md) | 使用 AISBench 做基础稳态压测、按 TPOT 上限测纯 D 并发与输出吞吐，或按 TTFT 上限和前缀命中率测纯 P 的完成 QPS。确认计划后执行，返回正式轮的宿主机日志路径。 |
 | [vllm-ascend-acc-tester](skills/vllm-ascend-acc-tester/SKILL.md) | 按确认的数据集、生成参数和验收标准运行 AISBench 精度测试，核对样本覆盖，返回官方分数和宿主机日志路径。 |
 
 ## 调用示例
@@ -49,9 +49,18 @@ skill 先列出服务、参数和计划。未指定负载时，建议用工具�
 
 ```text
 $vllm-ascend-perf-tester 通过 /srv/model/start_service.sh 拉起模型服务，跑一下纯D性能测试。
+$vllm-ascend-perf-tester 通过 /srv/model/start_service.sh 拉起模型服务，跑一下卡 50ms TPOT 的纯D性能测试。
 ```
 
-也可以给出现有 PD 入口，或追加“输入 64K、输出 2K、总并发 24”等要求。skill 会先列出 D 侧并发依据、正式样本数、前缀预热和计时计划。确认或给出可执行的修正后，测试预热后的解码负载，交付正式轮 `aisbench.log` 的宿主机绝对路径、实测命中率、稳态 TPOT 和系统输出吞吐。[纯 D 测试指南](skills/vllm-ascend-perf-tester/references/pure-decode.md)
+可以追加“输入 64K、输出 2K、总并发 24”以测试固定负载，也可以指定并发搜索范围。给出 TPOT 上限时，skill 会先列出并发范围和判定口径，确认后搜索达标点并独立复测，返回实测并发、稳态 TPOT（ms/token）、系统输出吞吐（tokens/s）和正式轮 `aisbench.log` 的宿主机绝对路径。[纯 D 测试指南](skills/vllm-ascend-perf-tester/references/pure-decode.md)
+
+#### 纯 P 性能测试
+
+```text
+$vllm-ascend-perf-tester 通过 /srv/model/start_service.sh 拉起模型服务，跑一下卡 10s TTFT 的纯P性能测试，要求前缀命中率 90%。
+```
+
+可以追加输入长度、并发上限、样本数或“按 P90 TTFT 判定”等要求。skill 先列出如何构造和核验命中率，以及不限速基线和限速轮的参数。确认或修正计划后，按实测基线推导发送速率，返回达标情况、实测命中率、同一窗口的 TTFT（s）和完成 QPS（req/s），以及正式轮 `aisbench.log` 的宿主机绝对路径。[纯 P 测试指南](skills/vllm-ascend-perf-tester/references/pure-prefill.md)
 
 ### 测试模型精度 · `vllm-ascend-acc-tester`
 
