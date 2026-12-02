@@ -1,6 +1,6 @@
 ---
 name: vllm-ascend-perf-tester
-description: 使用 AISBench 测试 vLLM Ascend 在线服务。支持基础稳态压测、按 TPOT 上限搜索纯 D 并发，以及按 TTFT 上限和前缀命中率测试纯 P 的完成 QPS。按指定脚本启动或复用服务，确认计划后执行并交付宿主机 aisbench.log。
+description: 使用 AISBench 测试 vLLM Ascend 在线服务。支持基础稳态、预热共享前缀测纯 D、用 DecodeBenchConnector 模拟历史 KV 在单机 D-only 测纯 D，以及按 TTFT 和前缀命中率测纯 P。支持 TPOT 门槛和自定义负载，先列参数与计划，确认后执行并交付宿主机 aisbench.log。
 ---
 
 # vLLM Ascend 性能测试
@@ -9,7 +9,8 @@ description: 使用 AISBench 测试 vLLM Ascend 在线服务。支持基础稳�
 
 | 调用意图 | 测试方法与交付 |
 | --- | --- |
-| 纯 D / Decode，含“卡 xx ms TPOT” | 预热共享前缀后持续解码。指定 TPOT 上限时搜索达标并发，正式复测后交付 TPOT 和系统输出吞吐。[纯 D 测试指南](references/pure-decode.md) |
+| 指定模拟历史 KV、`DecodeBenchConnector` 或单机 D-only 测纯 D | 单机全部参测卡做 Decode。先验证设备上的历史 KV，再用 AISBench 固定一批请求，在同一纯 Decode 窗口测 TPOT 和系统输出吞吐。追加 TPOT 门槛时仍用此方法。[模拟历史 KV 测试指南](references/decode-bench.md) |
+| 纯 D / Decode，未指定方法或指定高前缀命中，含“卡 xx ms TPOT” | 预热共享前缀后持续解码。指定 TPOT 上限时搜索达标并发，正式复测后交付 TPOT 和系统输出吞吐。[共享前缀测试指南](references/pure-decode.md) |
 | 纯 P / Prefill，含“卡 xx s TTFT，前缀命中率 xx%” | 控制输入中已缓存的比例，每请求输出 1 token。测不限速基线，再限速实测，交付同一统计窗口的 TTFT 和完成 QPS。[纯 P 测试指南](references/pure-prefill.md) |
 
 ## 先给调用者一份可执行的计划
@@ -34,6 +35,8 @@ description: 使用 AISBench 测试 vLLM Ascend 在线服务。支持基础稳�
 先展示计划，再等调用者确认或给出可执行的修正。例如“改成 8K、并发 8，其他照旧”即按 8192 输入、均值 8192、并发 8、32 条执行。只要求更新计划时继续等待。启动服务、下载镜像、修改配置和发起压测都在此后进行。
 
 ## 按确认的参数执行
+
+选用模拟历史 KV 时，按对应指南配置 D-only 服务、发送固定批次并核验窗口。下面的 `stable_stage` 配置和命令用于基础稳态负载。
 
 1. **就绪服务**。按计划复用匹配的服务，或运行指定启动脚本。从评测容器检查实际的健康路由（如引擎 `/health`、PD 代理 `/healthcheck`）及服务入口的 `/v1/models`，核实模型别名、上下文和 NPU 数。若实际情况要求更换测试对象、挤占其他服务或改变已确认的负载，先说明差异。
 2. **准备 AISBench**。在评测宿主机按架构选择最新官方基础镜像，默认 Ubuntu。核对本机已有镜像的版本和架构，匹配即可复用。需要下载时按官方指南导入并核对镜像，核实成功后删除本次下载的归档；下载工具源码压缩包时同样在核实解压成功后删除。记录使用的镜像标识和工具版本。[AISBench 官方指南](https://github.com/AISBench/benchmark) · [基础镜像 Releases](https://github.com/AISBench/benchmark/releases/latest)

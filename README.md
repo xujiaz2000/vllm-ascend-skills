@@ -6,7 +6,7 @@
 | --- | --- |
 | [vllm-ascend-model-deployer](skills/vllm-ascend-model-deployer/SKILL.md) | 根据模型对应的官方指南在远程服务器创建容器、对齐源码版本、按需适配并启动推理服务。执行前列出计划供核对，部署后用真实请求验收。 |
 | [vllm-ascend-profiler](skills/vllm-ascend-profiler/SKILL.md) | 按确认的测试负载、触发时机和时长采集 NPU profiling，使用 TorchNPU 离线解析，逐个 rank 验证并给出时间线路径。 |
-| [vllm-ascend-perf-tester](skills/vllm-ascend-perf-tester/SKILL.md) | 使用 AISBench 做基础稳态压测、按 TPOT 上限测纯 D 并发与输出吞吐，或按 TTFT 上限和前缀命中率测纯 P 的完成 QPS。确认计划后执行，返回正式轮的宿主机日志路径。 |
+| [vllm-ascend-perf-tester](skills/vllm-ascend-perf-tester/SKILL.md) | 使用 AISBench 做基础稳态压测。纯 D 支持预热共享前缀或单机 D-only 模拟历史 KV，测 TPOT、输出吞吐和达标并发。纯 P 支持按 TTFT 上限和前缀命中率测完成 QPS。返回正式轮的宿主机日志路径。 |
 | [vllm-ascend-acc-tester](skills/vllm-ascend-acc-tester/SKILL.md) | 按确认的数据集、生成参数和验收标准运行 AISBench 精度测试，核对样本覆盖，返回官方分数和宿主机日志路径。 |
 
 ## 调用示例
@@ -53,6 +53,14 @@ $vllm-ascend-perf-tester 通过 /srv/model/start_service.sh 拉起模型服务�
 ```
 
 可以追加“输入 64K、输出 2K、总并发 24”以测试固定负载，也可以指定并发搜索范围。给出 TPOT 上限时，skill 会先列出并发范围和判定口径，确认后搜索达标点并独立复测，返回实测并发、稳态 TPOT（ms/token）、系统输出吞吐（tokens/s）和正式轮 `aisbench.log` 的宿主机绝对路径。[纯 D 测试指南](skills/vllm-ascend-perf-tester/references/pure-decode.md)
+
+#### 用模拟历史 KV 测单机 D-only 性能
+
+```text
+$vllm-ascend-perf-tester 通过模拟历史KV的方式，用单机D-only测一下xxx模型的纯D性能
+```
+
+可以追加“输入 128K、输出 1024，C16、C24、C32 各测 3 轮，对比 Indexer DCP 开关”。skill 先列出拓扑、KV 容量、负载、计时窗口和日志目录。确认或修正后，先验证主 KV 及模型使用的分片缓存，再发起 AISBench 正式轮。结果按实际并发给出平均和 P90 TPOT、系统输出 tokens/s 及每轮 `aisbench.log` 的宿主机绝对路径，超容量档位单列。[单机 D-only 测试指南](skills/vllm-ascend-perf-tester/references/decode-bench.md)
 
 #### 纯 P 性能测试
 
