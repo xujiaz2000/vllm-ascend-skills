@@ -8,6 +8,7 @@
 | [vllm-ascend-profiler](skills/vllm-ascend-profiler/SKILL.md) | 按确认的测试负载、触发时机和时长采集 NPU profiling，使用 TorchNPU 离线解析，逐个 rank 验证并给出时间线路径。 |
 | [vllm-ascend-perf-tester](skills/vllm-ascend-perf-tester/SKILL.md) | 使用 AISBench 做基础稳态压测。纯 D 支持预热共享前缀或单机 D-only 模拟历史 KV，测 TPOT、输出吞吐和达标并发。纯 P 支持按 TTFT 上限和前缀命中率测完成 QPS。返回正式轮的宿主机日志路径。 |
 | [vllm-ascend-acc-tester](skills/vllm-ascend-acc-tester/SKILL.md) | 按确认的数据集、生成参数和验收标准运行 AISBench 精度测试，核对样本覆盖，返回官方分数和宿主机日志路径。 |
+| [vllm-ascend-opt-viz](skills/vllm-ascend-opt-viz/SKILL.md) | 把对话中的优化方案、PR 差异和已有实验整理成离线交互式 HTML。可从性能对照逐项查看执行路径、源码和 NPU Stream 轨迹。 |
 
 ## 调用示例
 
@@ -77,3 +78,11 @@ $vllm-ascend-acc-tester 通过 /srv/model/start_service.sh 拉起模型服务，
 ```
 
 也可以给出现有服务地址，指定其他数据集、子集、采样参数或输出上限。skill 先列出参数、评测命令和计划，收到确认或修正后执行。完成时给出官方分数、样本覆盖、阈值判定和日志路径；若有截断或补测，会说明它们如何计入结果。
+
+### 可视化解读性能优化 · `vllm-ascend-opt-viz`
+
+```text
+$vllm-ascend-opt-viz 将刚刚的性能优化方案和实验结果，整理成html的形式可视化
+```
+
+可以直接沿用当前对话，也可以给出一个或多个 PR、实验日志或 profiling 文件。报告按优化点组织改前和改后的流程、适用条件、性能对照与证据。提供设备记录时，可按 Stream 和算子检索并定位到时间线。只有方案时，报告会标明待验证的假设。生成的单个 HTML 文件可在本地浏览器中离线打开。
