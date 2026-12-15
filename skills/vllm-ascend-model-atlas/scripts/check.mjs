@@ -1,0 +1,199 @@
+// Optional post-build verification. No network, browser, npm, or model weights required.
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const katex=require('../assets/vendor/katex/katex.min.js');
+const ctx=vm.createContext({console,assert,katex});
+const read=file=>fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n');
+const asset=path=>read(new URL('../assets/'+path,import.meta.url)).replace(/<\/script/gi,'<\\/script');
+const stock=['icons','registry','custom','app'].map(k=>[k,asset(k+'.js')]);
+stock.push(['katex',asset('vendor/katex/katex.min.js')]);
+for(const model of fs.readdirSync(new URL('../assets/models/',import.meta.url))){
+  for(const file of ['data','model']){
+    const path='models/'+model+'/'+file+'.js';
+    if(fs.existsSync(new URL('../assets/'+path,import.meta.url)))stock.push([file,asset(path)]);
+  }
+}
+if(!process.argv[2])throw Error('node scripts/check.mjs <Atlas.html> [expected-model-name]');
+const input=read(process.argv[2]);
+assert(!/<(?:link|script|img)\s[^>]*(?:src|href)="(?!data:)/i.test(input.split('</head>')[0]));
+assert(!/<style>[\s\S]*?url\((?!data:|#)/.test(input.split('</style>')[0]));
+const sources=[...input.matchAll(/<script data-atlas="(\w+)">\n([\s\S]*?)\n<\/script>/g)];
+assert.equal(sources.at(-1)?.[1],'app');
+const jsonArg=(code,head,tail)=>{
+  assert(code.startsWith(head)&&code.endsWith(tail));
+  return JSON.parse(code.slice(head.length,-tail.length));
+};
+for(const [,file,code] of sources){
+  // Run only exact copies of shipped helpers. Custom additions must decode as pure JSON.
+  if(file==='logos'){ctx.embeddedLogos=jsonArg(code,'const embeddedLogos=',';');continue}
+  if(file==='extra'){
+    const data=JSON.parse(jsonArg(code,'registerAtlasData(JSON.parse(','));'));
+    ctx.registerAtlasData(data);
+    continue;
+  }
+  assert(stock.some(([name,src])=>name===file&&src===code),'Unexpected or modified script '+file);
+  const script=new vm.Script(code,{filename:file});
+  if(file!=='app'&&file!=='katex')script.runInContext(ctx);
+}
+const registry=vm.runInContext('models',ctx),tones=['blue','purple','teal','mint','pink','gold'];
+const validURL=s=>assert(/^https:\/\//.test(s),s);
+assert(registry.size>0);
+assert.equal(registry.size,sources.filter(([,f])=>['model','extra'].includes(f)).length);
+const first=registry.values().next().value;
+if(process.argv[3])assert.equal(first.name,process.argv[3]);
+console.log('默认展示',first.name);
+for(const m of registry.values()){
+  const eqs=new Set(),ids=new Set(),snips=new Set(),bound=new Set(),links=new Set();
+  assert(ctx.embeddedLogos[m.logo]?.startsWith('data:image/svg+xml;base64,'));
+  assert.equal(m.metrics.length,6);
+  for(const [,url] of [...m.links,...m.resources])validURL(url);
+  for(const l of m.layers){
+    assert.equal(m.layers[l.id],l);
+    assert(tones.includes(l.color),l.color);
+    assert(m.validLayer(m.entry,l.id));
+  }
+  assert(m.startNode.overview);
+  const validateDest=(view,node,i,from)=>{
+    assert(m.views[view],m.id+' '+from+' -> '+view);
+    const layer=m.resolveLayer(view,i??m.defaultLayer);
+    if(node)assert(m.makeGraph(view,layer).nodes.some(n=>n.id===node),[m.id,from,view,node,layer].join(' '));
+  };
+  for(const v of m.nav){
+    if(v.section)continue;
+    for(const item of [v,...(v.children||[])])validateDest(item.view,item.node,item.layer,'nav');
+  }
+  for(const v of Object.keys(m.views)){
+    const steps=m.layerViews.includes(v)?m.levels(v).map(l=>l.id):[m.defaultLayer];
+    assert(steps.length>0,v);
+    for(const i of steps){
+      const label=[m.id,v,i].join(' ');
+      const cat=m.catalog(i,(m.expertCount||1)-1,(m.visionCount||1)-1,v);
+      const g=m.makeGraph(v,i);
+      assert(g.nodes.some(n=>n.id===m.startNode[v]),label+' start');
+      if(v!=='overview'){
+        const [par,node]=m.route(v,i);
+        validateDest(par,node,i,label+' parent');
+      }
+      for(const graph of [g,m.makeGraph(v,i,true)]){
+        assert(graph.W>0&&graph.H>0,label);
+        assert(graph.edges.every(e=>!e.d.includes('NaN')&&!e.d.includes('undefined')),label);
+        const buttons=new Set();
+        for(const [ix,n] of graph.nodes.entries()){
+          if(n.id){assert(!buttons.has(n.id),label+' repeated node '+n.id);buttons.add(n.id)}
+          for(const t of graph.nodes.slice(ix+1)){
+            assert(Math.abs(n.x-t.x)>=(n.w+t.w)/2-.01||Math.abs(n.y-t.y)>=(n.h+t.h)/2-.01,label+' overlap '+n.label+' / '+t.label);
+          }
+        }
+      }
+      for(const {id} of g.nodes){
+        if(!id)continue;
+        const d=cat[id];
+        assert(d&&d.id===id,label+' '+id);ids.add(id);
+        assert(d.rows.length>0&&d.ins.length&&d.outs.length&&d.eqs.length&&d.snips.length,label+' detail '+id);
+        assert(tones.includes(d.tone),id+' '+d.tone);
+        if(d.open&&d.open!==v)validateDest(d.open,d.openNode,d.openLayer??i,label+' '+id);
+        if(d.range)assert(d.range[0]>=0&&d.range[1]<m.layers.length&&d.range[0]<=d.range[1],label);
+        for(const [name,view,node,layer] of d.sources||[])validateDest(view,node,layer,label+' '+name);
+        for(const [,url] of d.links||[]){validURL(url);links.add(url)}
+        for(const [eq,note] of d.eqs){
+          if(eqs.has(eq))continue;
+          assert(typeof eq==='string'&&note,label+' '+id);
+          katex.renderToString(eq,{throwOnError:true,strict:'ignore',displayMode:true});eqs.add(eq);
+        }
+        for(const s of d.snips){
+          assert(s.n&&s.code.trim(),label+' snippet '+id);
+          if(s.url)validURL(s.url);
+          snips.add(s.code);
+        }
+        for(const w of d.w){
+          assert(m.weights?.shard(w.key),label+' '+w.key);bound.add(w.key);
+          const [type,dims]=m.weights.meta(w.key);
+          const logical=['I8','U8'].includes(type)&&['FP4','NVFP4'].includes(w.dtype)?[dims[0],dims[1]*2]:dims;
+          assert.equal(w.shape.join(),logical.join(),label+' '+w.key);
+        }
+      }
+    }
+  }
+  let keys=[],bytes=0;
+  if(m.weights){
+    keys=m.weights.keys();
+    const all=new Set(keys);
+    assert.equal(all.size,keys.length);
+    for(const w of bound)assert(all.has(w),w);
+    for(const k of keys){
+      const [dtype,dims,len]=m.weights.meta(k);
+      assert(typeof dtype==='string'&&dims.every(Number.isFinite)&&len>0,k);
+      assert(m.weights.shard(k).endsWith('.safetensors'),k);
+      validURL(m.weights.url(k));bytes+=len;
+    }
+    if(!m.fromData&&m.id==='deepseek-v4.1-flash')assert.equal(bytes,vm.runInContext('deepseekCheckpoint.bytes',ctx));
+    if(!m.fromData&&m.id==='minimax-m3.1-flash')assert.equal(keys.length,89729);
+  }
+  if(!m.fromData&&m.id==='glm-5.4'){
+    assert.equal(m.layers.length,106);assert.equal(m.layers.filter(l=>l.own).length,21);
+    for(let i=26;i<54;i++)assert.equal(m.layers[i].l,m.layers[i+28].l);
+  }
+  console.log(m.name,{views:Object.keys(m.views).length,modules:ids.size,formulas:eqs.size,implementations:snips.size,steps:m.layers.length,keys:keys.length,bytes});
+}
+
+// Keep the original checkpoint-specific invariants as regression checks.
+if(registry.has('deepseek-v4.1-flash')&&!registry.get('deepseek-v4.1-flash').fromData)vm.runInContext(String.raw`
+  const checkpoint=deepseekCheckpoint,{config,groups,files,refs}=checkpoint,tc=config.text_config;
+  const {layers,views,startNode,makeGraph,catalog,weights:{shard}}=models.get('deepseek-v4.1-flash');
+  const matches = new Set(), eqs = new Set(), weights = new Set(), snippets = new Set();
+  assert.equal(layers.length,40);
+  const types=layers.map(l=>l.mode);
+  assert.equal(types.filter(t=>t==='Full').length,4);
+  assert.equal(types.filter(t=>t==='SWA').length,2);
+  assert.equal(types.filter(t=>t==='Reuse').length,30);
+  assert.equal(types.filter(t=>t==='Reindex').length,4);
+  for (const l of layers){
+    assert.equal(l.kv,tc.kv_source_layer_ids.filter(i=>i<=l.id).at(-1));
+    assert.equal(l.idx,tc.index_source_layer_ids.filter(i=>i<=l.id).at(-1));
+    for (const view of Object.keys(views)){
+      if(view==='memory'&&!l.mem)continue;
+      const cat=catalog(l.id,383,31,view);
+      const g=makeGraph(view,l.id);
+      assert(g.nodes.some(n=>n.id===startNode[view]),view);
+      for (const [pos,n] of g.nodes.entries()){
+        if(!n.id)continue;
+        const m=cat[n.id];assert(m,n.id);
+        matches.add(n.id);assert(m.eqs.length>0);
+        assert(m.snips.length>0&&m.ins.length&&m.outs.length,n.id);
+        assert(m.implementation.url,m.v);
+        if(m.open)assert(views[m.open],m.id);
+        for(const [eq] of m.eqs){
+          if(eqs.has(eq))continue;
+          katex.renderToString(eq,{throwOnError:true,strict:'error',displayMode:true});eqs.add(eq)
+        }
+        for(const s of m.snips){
+          assert(refs[s.f]&&s.b<=refs[s.f].length&&s.a<s.b,m.id+' '+s.f+' '+s.b);
+          snippets.add(s.f+s.a+'-'+s.b)
+        }
+        for(const w of m.w){
+          assert(shard(w.key),w.key);weights.add(w.key);
+          const [type,dims]=checkpoint.tensorInfo[w.key.replace(/\.experts\.\d+\./,'.experts.#.')];
+          const logical=type==='I8'?[dims[0],dims[1]*2]:dims;
+          const d={I8:'FP4',BF16:'BF16',F8_E4M3:'FP8',F32:'FP32',F8_E8M0:'E8M0'};
+          assert.equal(w.dtype,d[type],w.key);
+          assert.equal(w.shape.join(),logical.join(),w.key);
+        }
+        for(const t of g.nodes.slice(pos+1)){
+          const collision = Math.abs(n.x-t.x)<(n.w+t.w)/2&&Math.abs(n.y-t.y)<(n.h+t.h)/2;
+          assert(!collision,view+' '+l.id+' '+n.label+' + '+t.label);
+        }
+      }
+    }
+    for(let i=0;i<tc.n_routed_experts;i++)
+      for(const proj of [1,2,3])assert(shard('layers.'+l.id+'.ffn.experts.'+i+'.w'+proj+'.weight'));
+  }
+  for(const id of Object.keys(catalog(2,0,0,"overview")))assert(matches.has(id),id);
+  const count=Object.keys(groups).reduce((n,k)=>n+(k.includes('.#.')?k.startsWith('mtp.')?128:384:1),0);
+  assert.equal(count,checkpoint.keys);
+  assert.equal(files.length,48);
+  const bytes=Object.entries(checkpoint.tensorInfo).reduce((n,[k,info])=>n+info[2]*(k.includes('.#.')?k.startsWith('mtp.')?128:384:1),0);
+  assert.equal(bytes,checkpoint.bytes);
+`,ctx);

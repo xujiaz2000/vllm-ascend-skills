@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="交互式模型架构图谱，逐层浏览算子、张量、公式与实现。">
+  <title>{{title}} · 模型架构图谱</title>
+  <link rel="icon" href="{{icon}}">
+  <style>{{styles}}</style>
+  <script>try {document.documentElement.dataset.theme=localStorage.getItem('atlas-theme')==='light'?'light':'dark'} catch {}</script>
+</head>
+<body>
+  <header id="mast"></header>
+  <main id="workspace">
+    <aside id="nav" aria-label="模型导航"></aside>
+    <section id="canvas" aria-label="交互架构图">
+      <div id="toolbar"></div>
+      <div id="viewport" tabindex="0" aria-label="计算图，拖动平移，滚轮缩放">
+        <div id="world"></div>
+        <div id="zoom" class="floating"></div>
+        <div id="playback" class="floating" hidden></div>
+        <div id="key"></div>
+      </div>
+      <button id="peek" data-do="details"></button>
+    </section>
+    <aside id="inspector" aria-label="模块详情"></aside>
+    <div id="shade" data-do="dismiss"></div>
+  </main>
+  <dialog id="modal"></dialog>
+  <div id="toast" role="status" hidden></div>
+  <noscript>请启用 JavaScript 以浏览交互式图谱。</noscript>
+  {{scripts}}
+  <script type="text/plain" id="licenses">
+{{licenses}}
+  </script>
+</body>
+</html>

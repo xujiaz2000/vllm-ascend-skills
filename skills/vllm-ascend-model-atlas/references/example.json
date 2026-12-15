@@ -1,0 +1,63 @@
+{
+  "id": "gated-mlp-demo",
+  "name": "Gated-MLP-Demo",
+  "summary": "教学示例 · 两层门控前馈网络",
+  "about": "教学用的两层无偏置前馈网络，尺寸为示例设定。两层使用独立参数。链接给出基础算子定义。",
+  "links": [
+    ["线性投影", "https://docs.pytorch.org/docs/stable/generated/torch.nn.Linear.html"],
+    ["SiLU", "https://docs.pytorch.org/docs/stable/generated/torch.nn.SiLU.html"]
+  ],
+  "metrics": [
+    ["层数", "2", "两个同构模块依次执行。"],
+    ["宽度", "64", "每个位置的输入和输出宽度。"],
+    ["中间宽度", "128", "两个并行分支各输出 128 维。"],
+    ["投影数", "6", "每层三次独立线性投影。"],
+    ["激活", "SiLU", "门控分支应用 SiLU。"],
+    ["参数量", "49,152", "2 × 3 × 64 × 128 个无偏置参数。"]
+  ],
+  "config": {"hidden_size": 64, "intermediate_size": 128, "num_layers": 2, "bias": false},
+  "symbols": {"B": ["B", "批大小"], "S": ["S", "序列长度"], "H": [64, "隐藏维度"], "F": [128, "中间维度"]},
+  "bands": [{"name":"前馈层", "count":2, "mode":"MLP", "color":"blue", "note":"门控投影与升维投影并行，乘积送入降维投影。"}],
+  "views": {
+    "overview": {"title":"架构总览", "rows":[["stack"]]},
+    "layer": {"title":"门控前馈层", "start":"multiply", "rows":[["gate","up"],["multiply"],["down"]]}
+  },
+  "modules": {
+    "stack": {
+      "title":"门控网络", "en":"Gated MLP", "art":"encoder", "open":"layer", "range":[0,1],
+      "desc":"每层先用并行分支扩展通道，再通过门控相乘和降维恢复输入宽度。",
+      "rows":[["层数","2"],["每层参数","24,576"]], "ins":[["输入","B S H"]], "outs":[["输出","B S H"]],
+      "eqs":[["Y=f_1(f_0(X))","两个模块顺序连接。"]],
+      "code":"for block in layers:\n    x = block(x)"
+    },
+    "gate": {
+      "title":"门控分支", "en":"Gate + SiLU", "ic":"wave", "tone":"purple",
+      "desc":"L{layer} 的门控分支先投影，再应用平滑激活函数。",
+      "rows":[["门控矩阵","128 × 64"]], "ins":[["输入","B S H"]], "outs":[["激活门","B S F"]],
+      "eqs":[["G=\\operatorname{SiLU}(XW_g^\\top)","SiLU(u) = u · sigmoid(u)。"]],
+      "code":"g = silu(linear(x, W_gate))",
+      "links":[["SiLU 定义","https://docs.pytorch.org/docs/stable/generated/torch.nn.SiLU.html"]]
+    },
+    "up": {
+      "title":"内容分支", "en":"Up Projection", "tone":"teal",
+      "desc":"用独立的线性矩阵处理同一份输入。",
+      "rows":[["升维矩阵","128 × 64"]], "ins":[["输入","B S H"]], "outs":[["内容","B S F"]],
+      "eqs":[["U=XW_u^\\top","每个位置投影为 128 维。"]],
+      "code":"u = linear(x, W_up)"
+    },
+    "multiply": {
+      "title":"逐元素门控", "en":"Product", "ic":"grid", "tone":"mint",
+      "desc":"L{layer} 将两条分支逐通道相乘。",
+      "rows":[["操作","逐元素乘法"]], "ins":[["激活门","B S F"],["内容","B S F"]], "outs":[["乘积","B S F"]],
+      "eqs":[["Z=G\\odot U","不改变张量形状。"]],
+      "code":"z = g * u"
+    },
+    "down": {
+      "title":"降维投影", "en":"Down Projection", "ic":"output", "tone":"gold",
+      "desc":"最后一次线性变换将结果送回原隐藏空间。",
+      "rows":[["降维矩阵","64 × 128"]], "ins":[["乘积","B S F"]], "outs":[["输出","B S H"]],
+      "eqs":[["Y=ZW_d^\\top","恢复 64 维输出。"]],
+      "code":"y = linear(z, W_down)"
+    }
+  }
+}

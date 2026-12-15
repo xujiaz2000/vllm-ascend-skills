@@ -9,6 +9,7 @@
 | [vllm-ascend-perf-tester](skills/vllm-ascend-perf-tester/SKILL.md) | 使用 AISBench 做基础稳态压测。纯 D 支持预热共享前缀或单机 D-only 模拟历史 KV，测 TPOT、输出吞吐和达标并发。纯 P 支持按 TTFT 上限和前缀命中率测完成 QPS。返回正式轮的宿主机日志路径。 |
 | [vllm-ascend-acc-tester](skills/vllm-ascend-acc-tester/SKILL.md) | 按确认的数据集、生成参数和验收标准运行 AISBench 精度测试，核对样本覆盖，返回官方分数和宿主机日志路径。 |
 | [vllm-ascend-opt-viz](skills/vllm-ascend-opt-viz/SKILL.md) | 把对话中的优化方案、PR 差异和已有实验整理成离线交互式 HTML。可从性能对照逐项查看执行路径、源码和 NPU Stream 轨迹。 |
+| [vllm-ascend-model-atlas](skills/vllm-ascend-model-atlas/SKILL.md) | 按型号生成可离线打开的交互式架构图谱。在同一页面切换模型、展开计算图、追踪张量并核对公式、权重和推理实现。 |
 
 ## 调用示例
 
@@ -86,3 +87,13 @@ $vllm-ascend-opt-viz 将刚刚的性能优化方案和实验结果，整理成ht
 ```
 
 可以直接沿用当前对话，也可以给出一个或多个 PR、实验日志或 profiling 文件。报告按优化点组织改前和改后的流程、适用条件、性能对照与证据。提供设备记录时，可按 Stream 和算子检索并定位到时间线。只有方案时，报告会标明待验证的假设。生成的单个 HTML 文件可在本地浏览器中离线打开。
+
+### 可视化模型结构 · `vllm-ascend-model-atlas`
+
+```text
+$vllm-ascend-model-atlas 将DeepSeek-V4.1-Flash模型结构可视化呈现
+```
+
+生成一个离线 HTML，默认打开指定模型。点击左上角名称或按 `M`，可在 DeepSeek-V4.1-Flash、GLM-5.4 和 MiniMax-M3.1-Flash 之间切换。单击查看节点详情，双击展开模块，也可搜索层号、查看公式与实现依据。DeepSeek、MiniMax 附可检索的权重索引，GLM 按官方架构图展示两轮共享层与缓存路径。
+
+生成器只需 Python 3.9+ 标准库，无需模型服务或 NPU。也可以提供其他模型的官方配置、报告或源码，按[接入说明](skills/vllm-ascend-model-atlas/references/extend.md)追加到同一图谱。

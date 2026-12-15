@@ -1,0 +1,4 @@
+interface:
+  display_name: "vLLM Ascend 模型架构图谱"
+  short_description: "将大模型结构可视化为可离线浏览的交互式图谱，逐层查看张量、公式、权重和代码"
+  default_prompt: "$vllm-ascend-model-atlas 将DeepSeek-V4.1-Flash模型结构可视化呈现"
