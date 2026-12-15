@@ -80,13 +80,22 @@ function header(){
     <div class="model-picker">
       ${models.size===1
         ?`<button class="brand" id="model-toggle" data-do="home" title="返回架构总览">${modelMark(model)}<span>${esc(model.name)}</span></button>`
-        :`<button class="brand" id="model-toggle" data-do="models" aria-haspopup="menu" aria-controls="model-menu" aria-expanded="false" aria-label="切换模型，当前为 ${esc(model.name)}" title="切换模型 (M)">${modelMark(model)}<span>${esc(model.name)}</span><span class="switch-indicator"><span>切换模型</span>${icon('down',15)}</span></button>`}
-      <div id="model-menu" role="menu" aria-label="切换模型" hidden>
-        <div class="menu-summary"><b>切换模型</b><small>${models.size} 个模型</small></div>
-        ${[...models.values()].map(m=>`<button role="menuitemradio" aria-checked="${model===m}" tabindex="-1" ${act('switchModel',m.id,'model-option')}>
-          ${modelMark(m)}<span><b>${esc(m.name)}</b><small>${esc(m.summary)}</small></span>
-          ${model===m?'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg>':''}
-        </button>`).join('')}
+        :`<button class="brand" id="model-toggle" data-do="models" aria-haspopup="dialog" aria-controls="model-menu" aria-expanded="false" aria-label="切换模型，当前为 ${esc(model.name)}" title="切换模型 (M)">${modelMark(model)}<span>${esc(model.name)}</span><span class="switch-indicator"><span>切换模型</span>${icon('down',15)}</span></button>`}
+      <div id="model-menu" role="dialog" aria-label="切换模型" hidden>
+        <label class="model-query">${icon('search',17)}<input id="model-filter" type="search" placeholder="搜索模型、系列或架构" aria-label="搜索模型、系列或架构" autocomplete="off" spellcheck="false" aria-controls="model-list model-options"></label>
+        <div id="series-panel">
+          <div class="menu-summary"><span>模型系列</span><span id="model-count" aria-live="polite"></span></div>
+          <div id="model-list" role="menu" aria-label="模型系列"></div>
+          <p id="model-empty" hidden>未找到匹配的模型</p>
+        </div>
+        <section id="model-submenu" aria-labelledby="series-title" hidden>
+          <div class="model-heading">
+            ${tool('backToSeries','返回模型系列','left','series-back')}
+            <strong id="series-title"></strong>
+            <button data-do="sortModels" id="release-order">发布时间 <span aria-hidden="true"></span></button>
+          </div>
+          <div id="model-options" role="menu" aria-labelledby="series-title"></div>
+        </section>
       </div>
     </div>
     <button class="brandtag" data-do="home" title="返回当前模型总览">模型架构图谱</button>
@@ -94,21 +103,173 @@ function header(){
     <div class="utilities">${tool('resources','资料与链接','book','mobile-ref')}${tool('theme',dark?'切换到浅色主题':'切换到深色主题',dark?'sun':'moon','', '',19)}${tool('help','使用说明与快捷键','help','','',19)}</div></div>
     <div class="metrics">${model.metrics.map(([name,value,note],i)=>`<button ${act('metric',i)} title="${esc(note)}"><span>${esc(name)}</span><strong>${model.fromData?esc(value):value}</strong></button>`).join('')}</div>`;
 }
+// The first level stays in registration order. Each family has its own release timeline.
+let pickerGroups=[],openSeries=-1,latestFirst=true,hoverTimer;
+const compactPicker=()=>matchMedia('(max-width: 680px)').matches;
+const normalizeTerm=s=>s.normalize('NFKC').toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu,'');
+function groupModels(query){
+  const aliases={deepseek:'深度求索',qwen:'通义千问 阿里巴巴',glm:'智谱 清言 Z.ai',mimo:'小米 Xiaomi',kimi:'月之暗面 Moonshot',minimax:'稀宇科技'};
+  const terms=query.trim().split(/\s+/).map(normalizeTerm).filter(Boolean);
+  const groups=new Map();
+  for(const m of models.values()){
+    const series=m.series||m.name;
+    const key=normalizeTerm([series,m.name,m.id,aliases[m.logo],m.summary].join(' '));
+    if(!terms.every(t=>key.includes(t)))continue;
+    if(!groups.has(series))groups.set(series,{series,items:[]});
+    groups.get(series).items.push(m);
+  }
+  return [...groups.values()];
+}
+function byRelease(a,b){
+  // ISO dates sort lexically. Keep same-day releases stable and undated models last.
+  if(!a.released||!b.released)return Number(!!b.released)-Number(!!a.released);
+  return (latestFirst?-1:1)*a.released.localeCompare(b.released);
+}
 function closeMenu(back=false){
+  clearTimeout(hoverTimer);
   const menu=$('#model-menu');if(!menu||menu.hidden)return;
   menu.hidden=true;$('#model-toggle').setAttribute('aria-expanded','false');
   if(back)$('#model-toggle').focus({preventScroll:true});
+}
+function seriesButton(i){return $('#series-'+i)}
+function backToSeries(focus=true){
+  clearTimeout(hoverTimer);
+  const row=openSeries<0?null:seriesButton(openSeries);
+  openSeries=-1;
+  $('#model-submenu').hidden=true;
+  $('#model-menu').classList.remove('show-models');
+  row?.setAttribute('aria-expanded','false');
+  if(focus)row?.focus();
+}
+function filterModels(){
+  backToSeries(false);
+  const query=$('#model-filter').value;
+  pickerGroups=groupModels(query);
+  const count=pickerGroups.reduce((n,g)=>n+g.items.length,0);
+  $('#model-count').textContent=(count===models.size?count:count+' / '+models.size)+' 款';
+  $('#model-empty').hidden=count>0;
+  const list=$('#model-list');
+  list.innerHTML=pickerGroups.map(({series,items},i)=>`
+    <button id="series-${i}" ${act('openFamily',i,'series-option')} role="menuitem" aria-haspopup="menu" aria-controls="model-options" aria-expanded="false" tabindex="${i===0?0:-1}"${items.includes(model)?' aria-current="true"':''}>
+      ${modelMark(items[0])}<b>${esc(series)}</b><small>${items.length}</small>${icon('right',16)}
+    </button>`).join('');
+  list.scrollTop=0;
+  if(query.trim()&&count&&(!compactPicker()||pickerGroups.length===1))openFamily(0);
+}
+function positionSubmenu(){
+  if(openSeries<0||$('#model-menu').hidden||compactPicker())return;
+  const sub=$('#model-submenu'),top=$('#model-menu').getBoundingClientRect().top;
+  const rowTop=seriesButton(openSeries).getBoundingClientRect().top;
+  const maxTop=window.innerHeight-sub.offsetHeight-12;
+  sub.style.top=Math.max(0,Math.min(rowTop-8,maxTop)-top)+'px';
+}
+function showModels(){
+  const {series,items}=pickerGroups[openSeries];
+  $('#series-title').textContent=series;
+  const order=$('#release-order');
+  order.querySelector('span').textContent=latestFirst?'↓':'↑';
+  order.title=latestFirst?'最新发布在前，点击改为最早在前':'最早发布在前，点击改为最新在前';
+  order.setAttribute('aria-label','发布时间，'+order.title);
+  const list=$('#model-options');
+  list.innerHTML=items.slice().sort(byRelease).map((m,i)=>`
+    <button ${act('switchModel',m.id,'model-option')} role="menuitemradio" aria-checked="${model===m}" tabindex="${i===0?0:-1}">
+      <span class="model-title"><b>${esc(m.name)}</b>${model===m?'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>':''}</span>
+      ${m.released?`<time datetime="${esc(m.released)}">${esc(m.released.replaceAll('-','.'))}</time>`:''}
+      <small>${esc(m.summary)}</small>
+    </button>`).join('');
+  list.scrollTop=0;
+  positionSubmenu();
+}
+function openFamily(i,enter=false){
+  clearTimeout(hoverTimer);
+  i=Number(i);
+  if(!pickerGroups[i])return;
+  if(i!==openSeries){
+    const row=seriesButton(i);
+    if($('#model-submenu').contains(document.activeElement))row.focus({preventScroll:true});
+    for(const b of $$('#model-list button')){
+      b.tabIndex=b===row?0:-1;
+      b.setAttribute('aria-expanded',String(b===row));
+    }
+    openSeries=i;
+    $('#model-submenu').hidden=false;
+    $('#model-menu').classList.add('show-models');
+    showModels();
+  }
+  if(enter)$('#model-options button').focus();
 }
 function toggleMenu(){
   if(models.size<2)return;
   const menu=$('#model-menu');if(!menu.hidden)return closeMenu(true);
   stopTour();dismiss();menu.hidden=false;
   $('#model-toggle').setAttribute('aria-expanded','true');
-  menu.querySelector('[aria-checked=true]').focus({preventScroll:true});
+  const input=$('#model-filter');
+  input.value='';
+  filterModels();
+  (matchMedia('(pointer:coarse)').matches?seriesButton(0):input).focus({preventScroll:true});
 }
+function menuKey(e){
+  clearTimeout(hoverTimer);
+  const input=$('#model-filter'),editing=e.target===input;
+  const row=e.target.closest('.series-option');
+  const inside=$('#model-submenu').contains(e.target);
+  const key=e.key;
+  if(key==='Escape'||(inside&&key==='ArrowLeft')){
+    e.preventDefault();
+    if(inside||(row&&openSeries>=0))backToSeries();
+    else closeMenu(true);
+    return;
+  }
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(!editing&&key.length===1&&key!==' '){
+    e.preventDefault();input.focus();input.value+=key;filterModels();return;
+  }
+  if(!pickerGroups.length)return;
+  if(editing&&key==='Enter'){
+    e.preventDefault();
+    if(input.value.trim()){
+      const group=pickerGroups[openSeries]||pickerGroups[0];
+      switchModel(group.items.slice().sort(byRelease)[0].id);
+    }
+    else if(openSeries>=0)openFamily(openSeries,true);
+    else {seriesButton(0).focus();if(!compactPicker())openFamily(0)}
+    return;
+  }
+  if(row&&['ArrowRight','Enter',' '].includes(key)){
+    e.preventDefault();openFamily(row.dataset.val,true);return;
+  }
+  if(row&&key==='ArrowLeft'){e.preventDefault();backToSeries();return}
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(key)||(editing&&['Home','End'].includes(key)))return;
+  const inModels=inside||(editing&&openSeries>=0);
+  const items=$$(inModels?'#model-options button':'#model-list button');
+  const len=items.length,start=items.indexOf(e.target);
+  const i={ArrowDown:(start+1)%len,ArrowUp:start<0?len-1:(start+len-1)%len,Home:0,End:len-1}[key];
+  e.preventDefault();
+  items.forEach((el,n)=>el.tabIndex=n===i?0:-1);
+  items[i].focus();
+  if(!inModels&&!compactPicker())openFamily(i);
+}
+mast.addEventListener('pointerover',e=>{
+  if(e.pointerType==='touch'||compactPicker())return;
+  const row=e.target.closest('.series-option');
+  if(!row||row.contains(e.relatedTarget))return;
+  clearTimeout(hoverTimer);
+  const i=Number(row.dataset.val);
+  // Leave time for a diagonal pointer path into the already open submenu.
+  if(openSeries<0)openFamily(i);
+  else if(openSeries!==i)hoverTimer=setTimeout(()=>openFamily(i),100);
+});
+mast.addEventListener('pointerout',e=>{
+  const row=e.target.closest('.series-option');
+  if(row&&!row.contains(e.relatedTarget))clearTimeout(hoverTimer);
+});
+mast.addEventListener('scroll',e=>{if(e.target.id==='model-list')positionSubmenu()},true);
+window.addEventListener('resize',positionSubmenu);
+document.addEventListener('input',e=>{if(e.target.id==='model-filter')filterModels()});
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.model-picker'))closeMenu()});
 document.addEventListener('focusin',e=>{if(!e.target.closest('.model-picker'))closeMenu()});
 function matchesRoute(item){
+  if(item.modes&&!item.modes.includes(layers[layer]?.mode))return false;
   if(!item.view||item.range&&(layer<item.range[0]||layer>item.range[1]))return false;
   return (item.view===view||item.also?.includes(view))&&(!item.node||selected===item.node);
 }
@@ -305,7 +466,10 @@ function distribution(m){
 const linkRows=(links=[],ic='report')=>links.map(([name,url])=>aLink(url,icon(ic,16)+esc(name))).join('');
 function infoBody(m){
   const l=layers[layer];
+  const linked=(model.relatedModels?.[view+'/'+m.id]||[]).map(id=>models.get(id)).filter(Boolean);
   return `<p class="description">${esc(m.desc)}</p>
+    ${linked.length?`<section class="source-flow model-links"><span>打开具体型号</span>
+      <div>${linked.map(next=>`<button ${act('switchModel',next.id)}>${modelMark(next)}${esc(next.name)}${icon('right',15)}</button>`).join('')}</div></section>`:''}
     ${m.range?distribution(m):''}
     ${m.sources?.length?`<section class="source-flow">${isLayer()?`<span>当前层 ${esc(level(layer))} · ${esc(l.mode)}</span>`:'<span>关联层</span>'}
     <div>${m.sources.map(([label],i)=>`<button ${act('source',i)}>${esc(label)}</button>`).join('')}</div></section>`:''}
@@ -408,7 +572,7 @@ function showModal(kind,title,body,cls=''){
 const tableQ=(placeholder,txt='')=>`<label class="query">${icon('search')}<input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="${placeholder}" value="${esc(txt)}"></label>`;
 
 function schedule(){
-  const bands=model.bands.length?model.bands:[{name:model.name,from:0,to:layers.length-1}];
+  const bands=!layers.length?[]:model.bands.length?model.bands:[{name:model.name,from:0,to:layers.length-1}];
   const cols=model.scheduleColumns||['计算路径'];
   showModal('schedule',model.scheduleTitle,`<div class="modalbody">
     <p class="description">${esc(model.scheduleDescription)}</p>
@@ -492,7 +656,7 @@ function showSearch(){
 
 function help(){
   showModal('help','阅读图谱',`<div class="modalbody help">
-    ${models.size>1?'<h3>选择模型</h3><p>点击左上角的模型名称，或按 M 打开模型菜单。切换时保留当前浏览位置。复制详情页的链接可分享指定模型、层和算子。</p>':'<p>点击左上角名称返回架构总览。复制详情页的链接可分享指定层和算子。</p>'}
+    ${models.size>1?'<h3>选择模型</h3><p>点击左上角名称或按 M。悬停或点选系列再选型号，也可以输入关键词搜索。默认最新发布在前，点击「发布时间」可反转顺序。使用 ↑ ↓ 移动，→ 展开系列，← 返回，Enter 打开型号。切换时保留当前浏览位置。复制详情页的链接可分享指定模型、层和算子。</p>':'<p>点击左上角名称返回架构总览。复制详情页的链接可分享指定层和算子。</p>'}
     <h3>从结构看到算子</h3><p>单击节点查看详情，双击节点或点「展开模块」进入下一层。图中实线表示前向数据流，虚线标记跨层复用、残差和分支。</p>
     <h3>浏览计算图</h3><p>拖动空白区域平移画布，滚轮或双指缩放。点击缩放比例可适应画布。数据流演示按图中依赖依次高亮，展示的是计算过程示意。</p>
     <h3>核查参数和实现</h3><p>从调度表直达主干层，在「公式」复制 LaTeX。查看 I/O 了解张量维度，有公开分片的模型可以浏览权重索引。代码标签会注明实现来源或伪代码依据。</p>
@@ -518,6 +682,8 @@ function layerStep(dir){
 }
 const actions={
   go:destination,home:()=>go('overview'),up:()=>go(...model.route(view,layer)),models:toggleMenu,switchModel,
+  openFamily:i=>openFamily(i,true),backToSeries:()=>backToSeries(),
+  sortModels:()=>{latestFirst=!latestFirst;showModels()},
   fold:id=>{openGroups.has(id)?openGroups.delete(id):openGroups.add(id);navigation()},
   nav:()=>{if(matchMedia('(max-width: 1120px)').matches||main.classList.contains('focused')){main.classList.toggle('drawer');main.classList.remove('details')}else{main.classList.toggle('collapsed');manual=false}},
   theme:()=>{const d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('atlas-theme',d.dataset.theme)}catch{} header()},
@@ -563,15 +729,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='query')(modalKind==='config'?configResults:modalKind==='weights'?findWeights:searchResults)(e.target.value)});
 window.addEventListener('keydown',e=>{
   if(e.isComposing)return;
-  const menu=$('#model-menu');
-  if(!menu.hidden){
-    if(['Escape','m','M'].includes(e.key)){e.preventDefault();closeMenu(true);return}
-    if(e.key==='Tab'){closeMenu(true);return}
-    const options=$$('.model-option'),start=options.indexOf(document.activeElement),len=options.length;
-    const index={ArrowDown:(start+1)%len,ArrowUp:(start-1+len)%len,Home:0,End:len-1}[e.key];
-    if(index!=null){e.preventDefault();options[index].focus()}
-    return;
-  }
+  if(!$('#model-menu').hidden)return menuKey(e);
   if(modal.open){
     if(modalKind==='search'&&searchItems.length){
       if(['ArrowDown','ArrowUp'].includes(e.key)){
@@ -639,14 +797,14 @@ function storageText(key){
   const [type,dims]=diskMeta(key);
   return `存储 ${type} · [${dims.join(', ')}]`;
 }
-let dtypes;
+let dtypes,weightTask;
 function weightBrowser(query=''){
   const weights=model.weights;
   if(!weights)return resources();
   if(!allKeys){
     allKeys=weights.keys();
     files=weights.files||[...new Set(allKeys.map(shard))].sort();
-    dtypes=[...new Set(allKeys.map(k=>diskMeta(k)[0]))].sort();
+    dtypes=weights.dtypes?[...weights.dtypes].sort():[...new Set(allKeys.map(k=>diskMeta(k)[0]))].sort();
   }
   const picker=(id,title,items)=>`<label class="picker"><select id="${id}" aria-label="${title}"><option value="">${title}</option>${items.map(([v,n])=>`<option value="${esc(v)}">${esc(n)}</option>`).join('')}</select>${icon('down',15)}</label>`;
   showModal('weights','权重索引 · '+esc(model.name),`<div class="config-tools">${tableQ(weights.placeholder||'搜索权重键名',query)}
@@ -657,10 +815,31 @@ function weightBrowser(query=''){
   findWeights();$('#query').focus();if(query)$('#query').select();
 }
 function findWeights(){
-  const q=$('#query').value.trim().toLowerCase().split(/\s+/);
+  clearTimeout(weightTask);
+  const q=$('#query').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const s=$('#shardPicker').value,d=$('#dtypePicker').value;
-  filteredKeys=allKeys.filter(k=>q.every(x=>k.toLowerCase().includes(x))&&(s===''||shard(k)===files[s])&&(!d||diskMeta(k)[0]===d));
-  weightPage(0);
+  if(!q.length&&s===''&&!d){filteredKeys=allKeys;return weightPage(0)}
+  const results=$('#results'),pages=$('#pages'),keys=allKeys,matches=[];
+  let next=0;
+  results.innerHTML='<p class="empty" role="status">正在筛选权重…</p>';
+  pages.replaceChildren();
+  function batch(){
+    if(!modal.open||modalKind!=='weights'||!results.isConnected||keys!==allKeys)return;
+    const until=performance.now()+8;
+    while(next<keys.length){
+      const k=keys[next++],key=q.length?k.toLowerCase():'';
+      if(q.every(x=>key.includes(x))&&(s===''||shard(k)===files[s])&&(!d||diskMeta(k)[0]===d))matches.push(k);
+      if(next%500===0&&performance.now()>until)break;
+    }
+    if(next<keys.length){
+      pages.textContent=fmt(next)+' / '+fmt(keys.length);
+      weightTask=setTimeout(batch,0);
+    }else{
+      filteredKeys=matches;
+      weightPage(0);
+    }
+  }
+  weightTask=setTimeout(batch,q.length?75:0);
 }
 function weightPage(i){
   const n=filteredKeys.length,max=Math.max(1,Math.ceil(n/60));

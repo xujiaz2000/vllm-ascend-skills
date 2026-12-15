@@ -412,6 +412,7 @@ for(const l of layers){
   if(l.mem)l.flag='E';
 }
 registerModel({
+  series:'DeepSeek',released:'2026-09-10',
   id:'deepseek-v4.1-flash', name:'DeepSeek-V4.1-Flash',logo:'deepseek',
   summary:'552B · 因果编码器与解码器 · CSA2',
   about:'采用未带日期后缀的 DeepSeek-V4.1-Flash。配置与官方代码版本为 '+rev.slice(0,7)+'，vLLM 对照版本为 '+vs.slice(0,7)+'。',

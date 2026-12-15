@@ -587,6 +587,7 @@ return sample(top_p(p, threshold=0.95))`,{links:[docs,api]});
   }
 
   registerModel({
+    series:'GLM',released:'2026-11-23',
     id:'glm-5.4',name:'GLM-5.4',logo:'glm',
     summary:'约 750B · Loop Transformer · 多模态',
     about:'依据智谱 2026 年 11 月发布的 GLM-5.4 官方架构图、技术博客和 API 文档整理。层号从 L1 开始。106 步、21 次索引器执行及 2,176 个候选上限由图中数字推导。截至 2026 年 12 月 15 日，尚未找到官方公开的完整权重与推理源代码。页面以符号说明未披露的张量维度。',

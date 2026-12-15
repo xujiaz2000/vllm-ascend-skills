@@ -67,6 +67,7 @@ function registerAtlasData(spec) {
   }
   registerModel({
     id:spec.id,name:spec.name,logo:'example',summary:spec.summary,about:spec.about,fromData:true,
+    series:spec.series,released:spec.released,
     links:spec.links.slice(0,4),resources:spec.links.slice(4),metrics:spec.metrics,facts:spec.facts,
     weightNote:spec.weightNote,config:spec.config,symbols:spec.symbols,
     scheduleDescription:'按主干执行顺序编号。层号从 L0 开始，点击层号查看其计算图。',

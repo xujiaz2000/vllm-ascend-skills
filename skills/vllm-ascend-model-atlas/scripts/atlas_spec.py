@@ -1,6 +1,7 @@
 """Validate and project a user-supplied, data-only model onto the Atlas schema."""
 import json
 import re
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -62,6 +63,14 @@ def named_objects(data, field):
 def read_spec(data):
     require(isinstance(data, dict), "顶层应为 JSON 对象")
     spec = {k: text(data.get(k), k) for k in ("id", "name", "summary", "about")}
+    spec["series"] = text(data.get("series", spec["name"]), "series").strip()
+    if "released" in data:
+        value = text(data["released"], "released")
+        require(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value), "released 需为 YYYY-MM-DD")
+        try:
+            spec["released"] = date.fromisoformat(value).isoformat()
+        except ValueError as exc:
+            raise ValueError("released 需为有效的日历日期") from exc
     require(re.fullmatch(r"[a-z0-9][a-z0-9.-]*", spec["id"]), "id 应使用小写英文、数字、点或连接号")
     spec["metrics"] = table(data.get("metrics"), "metrics", 3)
     require(len(spec["metrics"]) == 6, "metrics 需要六项，未披露的参数可用其他已知指标替代")

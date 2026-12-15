@@ -1,6 +1,7 @@
 // Optional post-build verification. No network, browser, npm, or model weights required.
 import fs from 'node:fs';
 import vm from 'node:vm';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
@@ -22,6 +23,22 @@ assert(!/<(?:link|script|img)\s[^>]*(?:src|href)="(?!data:)/i.test(input.split('
 assert(!/<style>[\s\S]*?url\((?!data:|#)/.test(input.split('</style>')[0]));
 const sources=[...input.matchAll(/<script data-atlas="(\w+)">\n([\s\S]*?)\n<\/script>/g)];
 assert.equal(sources.at(-1)?.[1],'app');
+assert.equal(sources.at(-2)?.[1],'selection');
+const plugin=input.match(/<script src="\.\/plugins\/atlas\/atlas\.js" data-enabled="(true|false)" data-api="([^"]*)"><\/script>/);
+assert.equal((input.match(/<script\s+src=/g)||[]).length,plugin?1:0);
+if(plugin){
+  assert.equal(plugin[1]==='true',Boolean(plugin[2]));
+  if(plugin[2]){
+    const api=new URL(plugin[2]);
+    assert(!api.username&&!api.password&&!api.search&&!api.hash&&api.pathname==='/');
+    assert(api.protocol==='https:'||(api.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(api.hostname)));
+  }
+  for(const f of ['atlas.js','atlas.css','panel.js','client.js','study.js','format.js']){
+    const file='plugins/atlas/'+f;
+    assert.equal(read(path.join(path.dirname(process.argv[2]),file)),asset(file),file);
+  }
+}
+let selection;
 const jsonArg=(code,head,tail)=>{
   assert(code.startsWith(head)&&code.endsWith(tail));
   return JSON.parse(code.slice(head.length,-tail.length));
@@ -29,6 +46,13 @@ const jsonArg=(code,head,tail)=>{
 for(const [,file,code] of sources){
   // Run only exact copies of shipped helpers. Custom additions must decode as pure JSON.
   if(file==='logos'){ctx.embeddedLogos=jsonArg(code,'const embeddedLogos=',';');continue}
+  if(file==='selection'){
+    assert(!selection);
+    selection=jsonArg(code,'selectAtlasModels(',');');
+    assert(Array.isArray(selection)&&selection.every(id=>typeof id==='string'));
+    ctx.selectAtlasModels(selection);
+    continue;
+  }
   if(file==='extra'){
     const data=JSON.parse(jsonArg(code,'registerAtlasData(JSON.parse(','));'));
     ctx.registerAtlasData(data);
@@ -41,10 +65,64 @@ for(const [,file,code] of sources){
 const registry=vm.runInContext('models',ctx),tones=['blue','purple','teal','mint','pink','gold'];
 const validURL=s=>assert(/^https:\/\//.test(s),s);
 assert(registry.size>0);
-assert.equal(registry.size,sources.filter(([,f])=>['model','extra'].includes(f)).length);
+assert.deepEqual([...registry.keys()],selection);
 const first=registry.values().next().value;
-if(process.argv[3])assert.equal(first.name,process.argv[3]);
-console.log('默认展示',first.name);
+const normalized=name=>name.split('/').at(-1).toLowerCase().replace(/[-_\s]/g,'');
+if(process.argv[3])assert([first.name,first.id].map(normalized).includes(normalized(process.argv[3])),first.name);
+const groups=new Set();
+for(const m of registry.values()){
+  assert(m.series?.trim(),m.id+' series');
+  if(!m.fromData||m.released){
+    assert(/^\d{4}-\d{2}-\d{2}$/.test(m.released),m.id+' release date');
+    assert.equal(new Date(m.released).toISOString().slice(0,10),m.released);
+  }
+  groups.add(m.series);
+}
+console.log('默认展示',first.name,'·',registry.size,'个模型 ·',groups.size,'个系列 ·',
+  plugin?(plugin[1]==='true'?'Atlas 已启用':'Atlas 已禁用'):'离线单文件');
+
+// Run the bundled host against a minimal DOM. This checks the actual initial route,
+// family sorting and model switches without evaluating arbitrary HTML or remote code.
+const elements=new Map();
+function get(selector){
+  if(!elements.has(selector))elements.set(selector,{
+    clientWidth:900,clientHeight:720,style:{},dataset:{},innerHTML:'',scrollTop:0,
+    addEventListener(){},querySelector:get,querySelectorAll(){return []},setAttribute(){},
+    scrollIntoView(){},focus(){},classList:{add(){},remove(){},toggle(){},contains(){return false}},
+    matches(){return false},close(){this.open=false},showModal(){this.open=true}
+  });
+  return elements.get(selector);
+}
+const setHash=(_,__,value)=>{ctx.location.hash=value};
+Object.assign(ctx,{
+  URLSearchParams,location:{hash:''},history:{replaceState:setHash,pushState:setHash},
+  window:{addEventListener(){}},document:{querySelector:get,querySelectorAll(){return []},
+    addEventListener(){},documentElement:{dataset:{theme:'dark'}}},
+  ResizeObserver:class{observe(){}},matchMedia:()=>({matches:false}),
+  clearTimeout(){},clearInterval(){},setTimeout(){},setInterval(){}
+});
+vm.runInContext(asset('app.js'),ctx);
+assert.equal(vm.runInContext('model.id',ctx),first.id);
+const families=ctx.groupModels('');
+assert.equal(families.length,groups.size);
+for(const family of families){
+  const dated=family.items.filter(m=>m.released);
+  const undated=family.items.filter(m=>!m.released);
+  for(const newest of [true,false]){
+    vm.runInContext('latestFirst='+newest,ctx);
+    const ordered=family.items.slice().sort(ctx.byRelease);
+    const expected=dated.slice().sort((a,b)=>(newest?-1:1)*(Date.parse(a.released)-Date.parse(b.released)));
+    assert.deepEqual(ordered.map(m=>m.id),expected.concat(undated).map(m=>m.id));
+  }
+}
+for(const m of registry.values()){
+  ctx.switchModel(m.id);
+  assert.equal(vm.runInContext('model.id',ctx),m.id);
+  assert.equal(new URLSearchParams(ctx.location.hash.slice(1)).get('model'),m.id);
+  assert(ctx.groupModels(m.name).some(g=>g.items.includes(m)));
+  assert(get('#world').innerHTML.includes('data-do="node"'));
+}
+ctx.switchModel(first.id);
 for(const m of registry.values()){
   const eqs=new Set(),ids=new Set(),snips=new Set(),bound=new Set(),links=new Set();
   assert(ctx.embeddedLogos[m.logo]?.startsWith('data:image/svg+xml;base64,'));
@@ -82,6 +160,7 @@ for(const m of registry.values()){
         assert(graph.edges.every(e=>!e.d.includes('NaN')&&!e.d.includes('undefined')),label);
         const buttons=new Set();
         for(const [ix,n] of graph.nodes.entries()){
+          assert(n.x>=n.w/2-.01&&n.x+n.w/2<=graph.W+.01&&n.y>=n.h/2-.01&&n.y+n.h/2<=graph.H+.01,label+' bounds '+n.label);
           if(n.id){assert(!buttons.has(n.id),label+' repeated node '+n.id);buttons.add(n.id)}
           for(const t of graph.nodes.slice(ix+1)){
             assert(Math.abs(n.x-t.x)>=(n.w+t.w)/2-.01||Math.abs(n.y-t.y)>=(n.h+t.h)/2-.01,label+' overlap '+n.label+' / '+t.label);
@@ -140,7 +219,7 @@ for(const m of registry.values()){
 }
 
 // Keep the original checkpoint-specific invariants as regression checks.
-if(registry.has('deepseek-v4.1-flash')&&!registry.get('deepseek-v4.1-flash').fromData)vm.runInContext(String.raw`
+if(registry.has('deepseek-v4.1-flash')&&!registry.get('deepseek-v4.1-flash').fromData)vm.runInContext(String.raw`{
   const checkpoint=deepseekCheckpoint,{config,groups,files,refs}=checkpoint,tc=config.text_config;
   const {layers,views,startNode,makeGraph,catalog,weights:{shard}}=models.get('deepseek-v4.1-flash');
   const matches = new Set(), eqs = new Set(), weights = new Set(), snippets = new Set();
@@ -196,4 +275,4 @@ if(registry.has('deepseek-v4.1-flash')&&!registry.get('deepseek-v4.1-flash').fro
   assert.equal(files.length,48);
   const bytes=Object.entries(checkpoint.tensorInfo).reduce((n,[k,info])=>n+info[2]*(k.includes('.#.')?k.startsWith('mtp.')?128:384:1),0);
   assert.equal(bytes,checkpoint.bytes);
-`,ctx);
+}`,ctx);

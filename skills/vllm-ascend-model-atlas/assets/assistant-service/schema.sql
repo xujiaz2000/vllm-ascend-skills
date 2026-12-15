@@ -1,0 +1,5 @@
+CREATE TABLE atlas_counters (
+  bucket TEXT PRIMARY KEY NOT NULL,
+  hits INTEGER NOT NULL DEFAULT 1,
+  expires INTEGER NOT NULL
+);

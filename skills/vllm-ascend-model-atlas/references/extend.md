@@ -20,6 +20,8 @@ node "<skill>/scripts/check.mjs" "demo.html" Gated-MLP-Demo
 
 顶层 `id` 用小写英文、数字、连接号和点。`name` 是页面显示名，`summary` 是选择菜单的一行摘要，`about` 记录资料版本、假设和局限。每个新型号的名称和 ID 都应唯一。
 
+指定 `series` 合并同系列型号，使用与已有型号完全相同的系列名，例如 `"series": "Qwen"`。省略时用模型名称作为系列。已核实公开发布日期时，填写 `released`，例如 `"released": "2026-01-31"`，并在 `links` 中保留对应来源。未知日期直接省略。菜单默认最新在前，用户可反转时间顺序，同日保持注册顺序，未标日期的型号始终排在末尾。早期不含这两个字段的 JSON 可直接使用。
+
 | 字段 | 内容 |
 | --- | --- |
 | `metrics` | 六组字符串 `[名称, 短值, 说明]`，可用已知的架构特征替代未公开的参数。点开显示详细说明。 |
@@ -41,3 +43,11 @@ node "<skill>/scripts/check.mjs" "demo.html" Gated-MLP-Demo
 - `eqs` 为一组或多组 `[LaTeX, 解释]`，不要写数学定界符。注意 JSON 字符串需要双写反斜杠。`code` 填说明性伪代码，`links` 可针对该节点给出对应实现的固定版本链接。内置排版只按纯文本或 KaTeX 解释，不需要脚本和 HTML。
 - 可选 `open` 指向子视图，`range` 为首尾都含的层号对，如 `[3,59]`。描述、参数值和伪代码中可用 `{layer}` 和 `{mode}`。用 `note` 标注公式的假设及证据限制。
 - `color` 和节点 `tone` 可选 blue、teal、mint、purple、pink、gold。总览图标 `art` 可选 text、vision、fuse、encoder、decoder、loop、out、draft。细节图标 `ic` 可用 layers、grid、graph、chip、cache、wave、vision、bolt、token、input、output、cube、search、sliders、spark 或 square。
+
+## 维护内置模块或已有站点
+
+需要新增完整权重索引、专门的跨层路线或复杂布局时，可参照已有 `models/<目录>/model.js` 通过 `registerModel` 注册。多个变体可以共享图形函数，各自保留唯一的 `id`、`name`、`series`、`released`、配置、层序和分片映射。别把系列占位页注册成具体型号。
+
+- 在已有多文件网站中，按顺序加载所需的 `data.js` 与 `model.js`，保持模型脚本位于注册表之后、主应用之前。保留站点原有插件开关和托管路径。
+- 在技能中，将同样的模块放入 `assets/models/`，图标放入 `assets/vendor/` 并核对许可。更新 `scripts/render.py` 的 `BUILTINS`。内置 ID 由显示名转小写并把空格变为连接号得到。共用目录只加载一次，`selectAtlasModels` 决定可选型号与首屏顺序。
+- 分别生成全量及 `--only` 文件，检查新型号、同系列另一型号及旧型号的首屏、排序、主干与辅助路径。若改动模型接口，核对 `assets/plugins/atlas/atlas.js` 的只读上下文适配。保留离线资源内嵌、用户输入转义、版本来源和第三方许可。

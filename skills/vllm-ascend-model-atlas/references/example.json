@@ -1,6 +1,7 @@
 {
   "id": "gated-mlp-demo",
   "name": "Gated-MLP-Demo",
+  "series": "教学示例",
   "summary": "教学示例 · 两层门控前馈网络",
   "about": "教学用的两层无偏置前馈网络，尺寸为示例设定。两层使用独立参数。链接给出基础算子定义。",
   "links": [

@@ -22,6 +22,16 @@ function registerModel(model) {
   models.set(spec.id,spec);
 }
 
+// A shared model.js can register several variants in a single pass.
+function selectAtlasModels(ids) {
+  const selected = ids.map(id => {
+    if (!models.has(id)) throw Error('模型未注册 '+id);
+    return [id,models.get(id)];
+  });
+  models.clear();
+  for(const [id,spec] of selected)models.set(id,spec);
+}
+
 // Node positions refer to centres. SVG and HTML share this coordinate space.
 function graphKit(){
   const nodes=[],edges=[],labels=[],groups=[];

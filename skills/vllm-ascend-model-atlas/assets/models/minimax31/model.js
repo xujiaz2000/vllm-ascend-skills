@@ -748,6 +748,7 @@
     num_experts_per_tok:'K',rms_norm_eps:'ε',vocab_size:'V',sparse_block_size:'C',sparse_topk_blocks:'J',
     sparse_num_index_heads:'G',sparse_index_dim:'D'};
   registerModel({
+    series:'MiniMax',released:'2026-10-19',
     id:'minimax-m3.1-flash', name:'MiniMax-M3.1-Flash', logo:'minimax',
     summary:'428B · 全层 MSA · 多模态',
     about:'采用 MiniMaxAI 正式公开权重 '+rev.slice(0,7)+'，含独立 DSpark 目录。参数规模来自官方模型卡，张量形状和精度来自 49 个分片文件头。MSA 论文提供算法背景，算子对照 vLLM '+commit.slice(0,7)+'。',
