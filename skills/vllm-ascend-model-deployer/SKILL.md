@@ -18,16 +18,14 @@ description: 在远程昇腾服务器上用 vLLM Ascend 部署模型推理服务
 | 未指定的项目 | 默认值 |
 | --- | --- |
 | SSH | 使用 `root@<主机>`，默认 SSH 免密登录。SSH 端口优先使用用户指定值或该主机的 SSH 配置，否则用 22 |
-| 绿区 A3 镜像 | `docker pull quay.io/ascend/vllm-ascend:nightly-main-a3` |
-| 绿区 A5 镜像 | `docker pull quay.io/ascend/vllm-ascend:nightly-main-a5` |
-| 蓝区 A3 镜像 | `docker pull swr.cn-north-12.myhuaweicloud.com/base_image/ascend-ci/vllm-ascend-presmoke:nightly-ci-main-a3` |
-| 蓝区 A5 镜像 | `docker pull swr.cn-north-12.myhuaweicloud.com/base_image/ascend-ci/vllm-ascend-presmoke:nightly-ci-main-a5` |
+| A3 镜像 | `docker pull quay.io/ascend/vllm-ascend:nightly-main-a3` |
+| A5 镜像 | `docker pull quay.io/ascend/vllm-ascend:nightly-main-a5` |
 | 数据挂载 | 宿主机有 `/mnt` 时添加 `-v /mnt:/mnt`；确保指定的权重和工作目录在容器中可访问 |
 | vLLM Ascend | [主仓](https://github.com/vllm-project/vllm-ascend)部署时的最新 `main`，解析为具体提交 |
 | vLLM | 读取该 Ascend **同一提交**的 `.github/vllm-main-verified.commit`，使用文件指定的提交 |
 | 容器和服务参数 | 从[官方模型教程索引](https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/index.html)进入对应模型，选定硬件标签和部署章节；服务端口与别名优先沿用该示例 |
 
-按本次部署的区域和硬件型号选择镜像。用户显式给出镜像名时优先采用。区域未说明时，沿用绿区作为待确认的默认候选；硬件未知时列出该区域的 A3/A5 两种命令。核对单中写明区域及完整的 `docker pull <镜像名>` 命令。
+按硬件型号选择默认镜像。用户显式指定镜像时优先采用。硬件型号未知时，列出 A3 和 A5 两种候选命令。核对单中写明完整的 `docker pull <镜像名>` 命令。
 
 **首轮先给出配置核对表，再给简短执行计划，待用户确认后开始部署。** 为回答“当前占用”，对本次指定且有权访问的节点先做只读查询。若用户要求确认前不连接、连接失败或权限不足，仍给出完整表格，标出受影响的字段和原因。拉取镜像、创建容器、启动服务及释放设备均在规划阶段之后。
 
@@ -36,7 +34,7 @@ description: 在远程昇腾服务器上用 vLLM Ascend 部署模型推理服务
 | 项目 | 本次值必须写清 | 如何确定来源 |
 | --- | --- | --- |
 | 服务器与登录 | 服务器 IP、SSH 端口、用户名、登录方式、硬件类型；使用别名时也列别名 | 区分用户输入、SSH 配置（可用 `ssh -G` 查看）和默认值。实际登录成功后可标注验证结果。 |
-| 镜像与容器 | 区域、完整镜像名和 tag、容器名 | 标出给定镜像或区域/机型默认值；自动拟定的容器名标“推断”。 |
+| 镜像与容器 | 完整镜像名和 tag、容器名 | 注明镜像由用户指定或按机型默认选择。自动拟定的容器名标“推断”。 |
 | vLLM Ascend 版本 | 目标分支或 tag，以及解析出的 commit SHA | 默认从上游 `main` 查询，列出提交。 |
 | vLLM 版本 | 与上述 Ascend 提交配对的 vLLM commit SHA | 读取该提交的 `.github/vllm-main-verified.commit`。任一提交未能解析时仍列版本策略，注明缺失的 SHA。 |
 | 模型与路径 | 模型名、权重路径、宿主机工作目录及容器内对应路径 | 分别标注用户给出、按命名约定拟定、或已实测的路径。 |
