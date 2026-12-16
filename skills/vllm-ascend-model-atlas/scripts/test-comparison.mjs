@@ -117,6 +117,15 @@ test('Generic numeric and quote checks reject fabricated or unsafe operands and 
     math:[['容量','41*13',['S1']],['错误项','41*99',['S1']]]},new Map([['S1',{card:{text:'容量=41 宽度=13'}}]]));
   assert.equal(result.math[0].value,533);assert.equal(result.rejected,3);assert.equal(result.checks.length,1);
 });
+test('Numeric ordering is calculated from the two cited sources, independently of prose and query',()=>{
+  const sources=new Map([['S2',{model:'nova',card:{text:'length=91 lanes=1,024 rate=2.5'}}],
+    ['S3',{model:'vela',card:{text:'length=37 lanes=1024 rate=7'}}]]);
+  const reviewed=verify({order:[['长度','S2','91','S3','37'],['并行度','S2','1024','S3','1024'],
+    ['速率','S2','2.5','S3','7'],['串用证据','S2','37','S3','91'],['伪造来源','S0','91','S3','37']]},sources);
+  assert.deepEqual(reviewed.order.map(x=>x.relation),['nova [S2] 91 > 37 [S3] vela',
+    'nova [S2] 1024 = 1024 [S3] vela','nova [S2] 2.5 < 7 [S3] vela']);
+  assert.equal(reviewed.rejected,2);
+});
 test('Planner selects tools, carries previous targets, requests extra evidence and never rewrites the answer',async()=>{
   const stages=[],trace=[];
   const turn={q:'下一步？',deep:false,quote:''};

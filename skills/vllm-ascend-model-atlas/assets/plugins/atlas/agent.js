@@ -53,7 +53,7 @@ export function calculate(input,material){
 }
 
 export function verify(result,sources){
-  const checks=[],math=[];
+  const checks=[],math=[],order=[];
   const evidence=id=>{
     const card=sources.get(id)?.card;
     return card?[card.title,card.text,card.io,card.equation,card.code].filter(Boolean).join(' '):'';
@@ -61,17 +61,33 @@ export function verify(result,sources){
   for(const [id,quote] of result.checks||[]){
     if(quote.length>=2&&compact(evidence(id)).includes(compact(quote)))checks.push([id,quote]);
   }
+  // The planner proposes comparable measurements. Compute the direction from
+  // the two cited values; a number from another source cannot validate a side.
+  function measurement(id,literal){
+    const row=sources.get(id);
+    if(!row||!/^\d+(?:\.\d+)?$/.test(literal))return;
+    const value=Number(literal);
+    if(value>Number.MAX_SAFE_INTEGER||!figures(evidence(id)).some(x=>Number(x)===value))return;
+    return {value,owner:row.model||row.card.title};
+  }
+  for(const [label,a,x,b,y] of result.order||[]){
+    if(!label||a===b)continue;
+    const left=measurement(a,x),right=measurement(b,y);
+    if(!left||!right)continue;
+    const sign=left.value===right.value?'=':left.value<right.value?'<':'>';
+    order.push({label,relation:left.owner+' ['+a+'] '+left.value+' '+sign+' '+right.value+' ['+b+'] '+right.owner});
+  }
   for(const [label,expression,ids] of result.math||[]){
     if(!label||!ids.length||ids.some(id=>!sources.has(id)))continue;
     const value=calculate(expression,ids.map(evidence).join(' '));
     if(value!==undefined)math.push({label,expression,value,sources:ids});
   }
-  const rejected=(result.checks?.length||0)+(result.math?.length||0)-checks.length-math.length;
-  return {checks,math,rejected,gaps:result.gaps||[],incomplete:!!result.incomplete||(!checks.length&&!math.length&&rejected>0)};
+  const rejected=(result.checks?.length||0)+(result.math?.length||0)+(result.order?.length||0)-checks.length-math.length-order.length;
+  return {checks,math,order,rejected,gaps:result.gaps||[],incomplete:!!result.incomplete||(!checks.length&&!math.length&&!order.length&&rejected>0)};
 }
 function withReview(context,review){
-  context.review={checks:[],math:[],gaps:[],rejected:review.rejected,incomplete:review.incomplete};
-  for(const k of ['math','checks','gaps'])for(const item of review[k]){
+  context.review={checks:[],math:[],order:[],gaps:[],rejected:review.rejected,incomplete:review.incomplete};
+  for(const k of ['order','math','checks','gaps'])for(const item of review[k]){
     context.review[k].push(item);
     if(lengthOf(context)>7140)context.review[k].pop();
   }

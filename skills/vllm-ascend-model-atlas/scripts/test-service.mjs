@@ -56,7 +56,7 @@ test('Access, origin, no plain conversations in D1, bounded usage and signed req
       {headers:{'Content-Type':'text/event-stream'}});
     assert.equal(data.response_format.type,'json_object');
     assert(data.max_tokens<=(steps===1?420:680));
-    const value=steps===1?{scope:'selected',targets:[{id:'a'}],audit:true,secret:'NEVER EXPOSE'}:{checks:[['S1','原文']]};
+    const value=steps===1?{scope:'selected',targets:[{id:'a'}],audit:true,secret:'NEVER EXPOSE'}:{checks:[['S1','原文']],order:[['宽度','S1',37,'S2','8','ignored']]};
     return Response.json({choices:[{message:{content:steps===1?JSON.stringify(value):"```json\n"+JSON.stringify(value)+"\n```"}}]});
   };
   const first=await (await send('ask',await envelope({stage:'plan'}))).json();
@@ -66,6 +66,7 @@ test('Access, origin, no plain conversations in D1, bounded usage and signed req
     assert.equal((await send('ask',await envelope({...check,...diff}))).status,401);
   const second=await (await send('ask',await envelope(check))).json();
   assert.equal(second.next,'answer');assert.deepEqual(second.result.checks,[['S1','原文']]);
+  assert.deepEqual(second.result.order,[['宽度','S1','37','S2','8']]);
   assert.equal((await send('ask',await envelope(check))).status,409);
   const final={stage:'answer',grant:second.grant};
   assert((await (await send('ask',await envelope(final))).text()).includes('完成'));

@@ -141,6 +141,9 @@ export function mount(host){
       '<a href="'+esc(p.url)+'" target="_blank" rel="noopener noreferrer">'+esc([t.retrieval.paperSources?.[i],p.title].filter(Boolean).join(' · '))+
       '<small>'+esc(p.firstAuthor)+' · arXiv '+p.preprintYear+' ↗</small></a>');
     const proof=[];
+    for(const item of (Array.isArray(t.review?.order)?t.review.order:[]).slice(0,3)){
+      if(typeof item?.relation==='string')proof.push('<div>'+esc(item.label)+'<br><strong>'+esc(item.relation)+'</strong></div>');
+    }
     for(const item of (Array.isArray(t.review?.checks)?t.review.checks:[]).slice(0,6)){
       if(Array.isArray(item))proof.push('<div>'+esc(item[0])+' · '+esc(item[1])+'</div>');
     }
