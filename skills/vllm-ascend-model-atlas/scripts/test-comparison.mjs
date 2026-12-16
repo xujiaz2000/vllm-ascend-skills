@@ -60,6 +60,39 @@ test('Names, version variants, families and previous model require no picker',()
   assert.deepEqual(ids('和上一个模型有什么不同',kimi),[id,kimi]);
   assert.equal(ids('能看到哪些模型？').length,models.size);
 });
+test('Step shorthand resolves independently of the current graph and carries block units into follow-ups',()=>{
+  const mini='minimax-m3.1-flash';
+  const question='m3.1和step的选块逻辑什么区别？';
+  for(const m of list){
+    const here={...loc,id:m.id,details:{model:m.name},topic:'概览',view:'overview'};
+    const first=prepare(question,undefined,here);
+    assert.deepEqual(first.state.ids,[mini,id],m.name);
+    assert(!first.context.progress);
+    const last={state:'done',retrieval:first.state};
+    const next=prepare('那它们每组最多能读多少个历史 token？当前块算在预算内吗？',last,here);
+    for(const result of [first,next]){
+      assert.deepEqual(result.state.ids,[mini,id]);
+      const [a,b]=result.models;
+      assert(a.modules.some(n=>n.module==='保留当前块'));
+      assert(b.modules.some(n=>n.module==='选块与回读'));
+      assert.match(a.blockBudget.calculation,/15 个历史块 × 128 token = 1920/);
+      assert.match(b.blockBudget.calculation,/512 个历史块 × 8 token = 4096/);
+      assert.match(a.blockBudget.config,/MiniMaxAI\/MiniMax-M3\.1-Flash\/.*config\.json$/);
+      assert.match(b.blockBudget.config,/stepfun-ai\/Step-5-Preview\/.*config\.json$/);
+      assert.equal(result.refs.filter(r=>r.calculation).length,2);
+    }
+    assert.deepEqual(prepare('那它们的索引头数分别是多少？',last,here).state.ids,[mini,id]);
+    assert.deepEqual(prepare('只看当前模型的选块',last,here).state.ids,[m.id]);
+  }
+  for(const name of ['Step','Step 5','step5','StepFun','阶跃','阶跃星辰5','STEP-5']){
+    assert.deepEqual(prepare(name+' 和 m3.1 的块大小').state.ids,[id,mini]);
+  }
+  for(const q of ['Explain step-by-step how Kimi works','请 step by step 解释 Kimi','Kimi的训练step是什么意思','Kimi optimizer.step()']){
+    assert.deepEqual(prepare(q).state.ids,[kimi],q);
+  }
+  assert(!prepare('训练step的含义是什么').state.ids.includes(id));
+  assert.deepEqual(prepare('Compare the Step 5 and Qwen4').state.ids,[id,qwen]);
+});
 test('Independent topics and layer numbers, missing evidence, and configuration facts',()=>{
   const [k,s]=prepare('Kimi 的 KDA 和 Step 5 的 SWA 有什么差异').models;
   assert(k.modules.some(n=>n.module==='线性注意力'));

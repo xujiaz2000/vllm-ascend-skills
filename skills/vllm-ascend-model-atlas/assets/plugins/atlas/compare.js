@@ -4,7 +4,7 @@ const key=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[\s_‐‑�
 const size=x=>JSON.stringify(x).length;
 const distinct=xs=>[...new Set(xs)];
 const familyNames={deepseek:['深度求索','ds'],glm:['智谱'],qwen:['千问','通义千问'],mimo:['小米'],
-  kimi:['月之暗面'],minimax:['稀宇'],stepfun:['阶跃星辰','阶跃']};
+  kimi:['月之暗面'],minimax:['稀宇'],stepfun:['阶跃星辰','阶跃','step']};
 const comparing=/对比|对照|比较|相比|比一下|异同|区别|差别|差异|不同|相同|相似|一样|哪个|优劣|谁更|compare|versus|\bvs\b/i;
 const follow=/它们|两者|二者|三者|前者|后者|这两|这几|各自|分别|刚才|继续|再讲|接着|展开说|上面|^再详细|^详细一点|^深入|^为什么[呢?？]*$|举个例子|整理成表|用表格|呢[?？。]*$|^那|^还有|both|their|them|which|what about/i;
 const inventory=/哪些(?:具体)?(?:模型|型号|系列)|(?:能看到|可以看到|支持|图谱里有|收录了|可对比).{0,8}(?:多少|几款|其他|其它)(?:个|款)?模型|what models|which models/i;
@@ -24,8 +24,10 @@ function aliases(list){
     add(m.name,m.id,3);add(m.id,m.id,3);
     if(m.fromData)continue;
     const family=key(m.series),nicknames=familyNames[m.logo]||[];
-    const long=key(m.name),tail=long.startsWith(family)?long.slice(family.length):'';
-    const simple=key(m.name.replace(/[- ]\d+b[- ]a\d+b$/i,'')).slice(family.length).replace(/(?:flashnext|flash|pro)$/,'');
+    // A registry series can differ from the product name (StepFun / Step 5).
+    const long=key(m.name),prefix=[family,...nicknames].map(key).find(n=>n&&long.startsWith(n));
+    const tail=prefix?long.slice(prefix.length):'';
+    const simple=prefix?key(m.name.replace(/[- ]\d+b[- ]a\d+b$/i,'')).slice(prefix.length).replace(/(?:flashnext|flash|pro)$/,''):'';
     for(const name of [family,...nicknames]){
       add(name,m.id);
       if(tail)add(name+tail,m.id,2);
@@ -38,7 +40,6 @@ function aliases(list){
       add(tail,m.id,1);
       add(simple,m.id);
     }
-    if(m.logo==='stepfun')for(const name of ['阶跃','阶跃星辰','stepfun'])add(name+long.replace(/^step/,''),m.id,2);
   }
   return [...map].sort(([a],[b])=>b.length-a.length);
 }
@@ -46,6 +47,8 @@ function mentions(q,table){
   // Expand only adjacent, coordinated variant names. Never interpret a standalone
   // "Pro" or an unrelated decimal as a model.
   const raw=q.normalize('NFKC').toLowerCase()
+    // Mask the ordinary English noun in instructions, training and code.
+    .replace(/\bstep[\s-]+by[\s-]+step\b|\b(?:training|optimizer|gradient|time|decoding|first|next|each|one|last|single|every|a|the)[\s-]+step\b(?![\s-]*\d)|(?:训练|优化器|迭代|第一个|每个|解码)\s*step\b|\bstep(?=\s*(?:计数|步数|大小|长度|函数|参数|学习率|的含义)|[\s-]+(?:size|count|function|number|decay|of|in)\b)|\bstep\s*\(/g,' ')
     .replace(/((?:deepseek|ds|mimo)?[ -]?v\d+(?:\.\d+)?)[ -]?(flash|pro)(\s*(?:和|与|跟|、|\/|vs|and)\s*)(pro|flash)/g,'$1$2$3$1$4')
     .replace(/(glm|智谱|qwen|千问)([ -]?\d+(?:\.\d+)?(?:[ -]?flash)?)(\s*(?:和|与|跟|、|\/|vs|and)\s*)(\d+\.\d+)/g,'$1$2$3$1$4');
   const s=key(raw),ids=[],unclear=[],spans=[],breaks=new Set();
@@ -78,7 +81,7 @@ const roles=[
   ['共享专家',/共享专家|shared expert/i],
   ['路由专家',/路由专家|routed expert/i],
   ['专家路由',/路由|选(?:择)?专家|router|routing|expert selection/i],
-  ['稀疏索引',/索引|选块|选位|选址|选取位置|选择稀疏位置|块选|微块|候选打分|块摘要|分组打分|indexer|index\b|block select|region score/i],
+  ['稀疏索引',/索引|选块|块大小|块长|当前块|历史块|选择.{0,4}块|选位|选址|选取位置|选择稀疏位置|块选|微块|候选打分|块摘要|分组打分|indexer|index\b|block select|region score/i],
   ['压缩',/压缩|compress|池化|pooling/i],
   ['KV 缓存',/缓存|键值|潜向量|潜表示|kv\b|kv.?cache|cache|\bmla\b/i],
   ['多词预测',/草稿|多词预测|多[ -]?token|投机|mtp|dspark|dflash|draft|speculative/i],
@@ -126,7 +129,7 @@ function examples(m,v,number){
 // layer queries separately. Only keep compact searchable strings, never chat logs.
 const across=/全站|全图谱|(?:所有|全部|各种|多少款|哪(?:几|些|款|个)|其它|其他|不同|各|别的|每[个款]?)(?:的|款|个)?(?:模型|型号|系列|图谱|架构)|which models|all models|other models/i;
 const namedMechanism=/\b(?:kda|gdn|qsa|dsa|csa2?|hca|msa|mla|gqa|swa|engram|dflash|dspark|mtp|mhc)\b/ig;
-const pointing=/正在(?:读|看|学)|这里|这[一]?层|这个|这段|这块|本层|本模型|这个模型|当前|该模块|此处|这一|刚选|接下来|学过|进度|已懂|这条|该层|上一个模型|this (?:layer|model|node)|here\b/i;
+const pointing=/正在(?:读|看|学)|这里|这[一]?层|这个|这段|这块|本层|本模型|这个模型|当前(?!\s*(?:块|位置|词元|查询|时刻|窗口|token|key|kv))|该模块|此处|这一|刚选|接下来|学过|进度|已懂|这条|该层|上一个模型|this (?:layer|model|node)|here\b/i;
 const overview=/总体|架构|总览|整体|全貌|结构|有哪些模块|参数量|规模|上下文长度|多少层|多大|overview|parameter count/i;
 const stop=/^(?:语言|言模|大语|flash|pro|deepseek|kimi|qwen|glm|step|stepfun|mimo|minimax|next|the|at|on|is|this|what|why|how|are|in|for|can|and|compare|with|their|them|which|vs|model|models|does|use|all|about|不同|对比|比较|如何|差别|什么|区别|请问|效果|一下|为什么|哪些|模型|介绍|其他|这个|这些|还有|那个|解释|怎样|有没|没有|多少|常见|能否|原因|方式|原理|设计|讲讲|相关|实现|资料|公开|举例|真的|怎么|是否|需要|详细|现在|简要|目前|最新|知道|一下|注意|里面|一样|问题|几个|什么是|为什么是)$/;
 function terms(q){
@@ -188,6 +191,7 @@ function rank(m,rows,loc,q,focus,number){
     word,test:/^[a-z]/.test(word)?new RegExp('(?:^|[^a-z0-9])'+word.replaceAll('.','\\.')+'(?=$|[^a-z0-9])') :null
   })),query=key(q);
   const mechanisms=distinct(q.toLowerCase().match(namedMechanism)||[]);
+  const blocks=focus==='稀疏索引'&&/选块|块大小|块长|当前块|历史块|块选|每块|块数|块摘要|每组选|block(?:s| size| select)/i.test(q);
   const results=[];
   for(const row of rows){
     const {heading,text,path,name,en,view,i,id,open}=row;
@@ -203,6 +207,15 @@ function rank(m,rows,loc,q,focus,number){
       else if(test?test.test(text):text.includes(term))hit+=term.length>2||/^(kv|复用|共享|重用|压缩)$/.test(term)?8:2;
     }
     if(mechanism)score+=32;
+    // Include how scores are formed, what is kept, and how the budget is
+    // counted. Projection names alone often contain more literal 'index' hits.
+    if(blocks){
+      if(/分组选块|选块与回读|块索引器|块选择|选块预算|block select/i.test(heading))score+=36;
+      if(/组打分|块评分|块排名/.test(name))score+=20;
+      if(/当前块|历史块|块内最大|块摘要|组打分|block (?:score|pool)/i.test(heading))score+=26;
+      if(/当前块|块内最大|块大小|每块|块排名|块长|完整历史块/.test(text))score+=14;
+      if(/当前块|名额|算在|预算|最多|多少个历史/i.test(q)&&/当前块|历史块|选块与回读/.test(name))score+=28;
+    }
     if(!score&&hit<7&&number===undefined)continue;
     if(mechanisms.length&&!mechanism&&!exact&&!mentionsView&&!mechanisms.some(t=>String(m.summary).toLowerCase().includes(t)))continue;
     if(focus==='线性注意力'&&!match&&!inView&&!mechanism&&!/线性注意力|\bkda\b|\bgdn\b/i.test(text))continue;
@@ -247,6 +260,32 @@ function excerpt(m,row,q,section){
   }
   if(/实现|代码|源码|code\b|\.py\b/i.test(q)&&d.snips?.[0]?.code)item.implementation=String(d.snips[0].code).slice(0,440);
   return item;
+}
+// An implementation may use "topk" for blocks while a paper uses k for
+// tokens. Bind the units to the verified checkpoint and its selection kernel.
+// Never infer them just from a field name shared with an unrelated model.
+function blockBudget(m){
+  if(m.fromData)return;
+  const cfg=m.config?.text_config||m.config;
+  const config=m.links?.find(([,url])=>/^https:\/\/huggingface\.co\/[^?#]+\/config\.json$/.test(url))?.[1];
+  if(m.id==='step-5'){
+    const s=cfg?.sparse_config;
+    if(s?.attention_impl!=='sparse_gqa'||!Number.isInteger(s.topk)||!Number.isInteger(s.region_block_size))return;
+    const n=s.topk,b=s.region_block_size;
+    if(n<1||b<1)return;
+    return {config,field:'sparse_config.topk',unit:'完整历史块 / KV 组',
+      rule:'Step 5 Preview 稀疏层按块选取，当前块的可见前缀额外加入。配置 topk 是块数，官方技术解读中以 token 表示的 k 已经等于 topk × region_block_size。',
+      calculation:n+' 个历史块 × '+b+' token = '+(n*b)+' token，另加当前块 1–'+b+' token'};
+  }
+  if(m.id==='minimax-m3.1-flash'){
+    const s=cfg?.sparse_attention_config;
+    if(s?.sparse_local_block!==1||s.sparse_init_block!==0||!Number.isInteger(s.sparse_topk_blocks)||!Number.isInteger(s.sparse_block_size))return;
+    const n=s.sparse_topk_blocks,b=s.sparse_block_size;
+    if(n<1||b<1)return;
+    return {config,field:'sparse_attention_config.sparse_topk_blocks',unit:'含当前块的总块数 / KV 组',
+      rule:'当前块强制占一个名额，只读其因果可见部分。每组最多 '+n+' 块，共至多 '+(n*b)+' token。',
+      calculation:(n-1)+' 个历史块 × '+b+' token = '+((n-1)*b)+' token，另读预算内的当前块 1–'+b+' token'};
+  }
 }
 function reference(m,row){
   const view=row?.view||'overview',op=row?.id||m.startNode[view];
@@ -368,6 +407,10 @@ export function createRetriever(list){
           const doc={model:clean(m.name,66),focus:topic,summary:clean(m.summary),metrics:pairs(m.metrics,6),
             modes:Object.entries(modes).slice(0,9),facts:pairs(m.facts,8)};
           if(literals.length)doc.exact=literals;
+          if(picked.length<=4&&['稀疏索引','稀疏注意力'].includes(topic)&&matches.length&&
+            matches.some(({row})=>row.view==='indexer'||row.view==='sparse'||row.view==='blocks'||/分组选块/.test(row.name))){
+            doc.blockBudget=blockBudget(m);
+          }
           const count=layers?.length||(picked.length>5?1:picked.length>2?3:5);
           doc.modules=matches.slice(0,count).map(({row})=>excerpt(m,row,q,includeHere?loc.section:''));
           if(failed)doc.note='只能读取概览。';
@@ -379,11 +422,15 @@ export function createRetriever(list){
       refs.length=0;
       for(const [k,doc] of data.models.entries()){
         const {m,matches}=picked[k];
-        if(doc.modules.length||doc.exact||doc.focus==='架构总览')refs.push(reference(m,doc.modules.length?matches[0].row:null));
+        if(doc.modules.length||doc.exact||doc.focus==='架构总览'){
+          const ref=reference(m,doc.modules.length?matches[0].row:null);
+          if(doc.blockBudget)ref.calculation=doc.blockBudget.calculation;
+          refs.push(ref);
+        }
       }
       if(data.models.length<=3)for(const [k,doc] of data.models.entries()){
         const {m,matches}=picked[k];
-        for(const {row} of matches.slice(1,Math.min(layers?.length||3,doc.modules.length)))refs.push(reference(m,row));
+        for(const {row} of matches.slice(1,doc.modules.length))refs.push(reference(m,row));
       }
       return data;
     }

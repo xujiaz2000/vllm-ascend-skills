@@ -128,8 +128,12 @@ export function mount(host){
     const local=(Array.isArray(t.refs)?t.refs:[]).slice(0,24).flatMap(ref=>{
       if(typeof ref?.route!=='string'||ref.route.length>600||typeof ref.title!=='string')return [];
       const p=new URLSearchParams(ref.route);
-      if(!host.models.some(m=>m.id===p.get('model')&&Object.hasOwn(m.views,p.get('view'))))return [];
-      return ['<a href="#'+esc(String(p))+'" target="_blank" rel="noopener noreferrer">'+esc(ref.title.slice(0,160))+'</a>'];
+      const model=host.models.find(m=>m.id===p.get('model')&&Object.hasOwn(m.views,p.get('view')));
+      if(!model)return [];
+      const calculation=typeof ref.calculation==='string'?'<small>每组上限 · '+esc(ref.calculation.slice(0,135))+'</small>':'';
+      const config=calculation&&!model.fromData&&model.links?.find(([,url])=>/^https:\/\/huggingface\.co\/[^?#]+\/config\.json$/.test(url))?.[1];
+      const link=config?'<a href="'+esc(config)+'" target="_blank" rel="noopener noreferrer">'+esc(model.name)+' · 原始配置 ↗</a>':'';
+      return ['<a href="#'+esc(String(p))+'" target="_blank" rel="noopener noreferrer">'+esc(ref.title.slice(0,160))+calculation+'</a>'+link];
     });
     const rows=webSources(t.web);
     const links=rows.map(item=>'<a target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" href="'+esc(item.url)+'">'+

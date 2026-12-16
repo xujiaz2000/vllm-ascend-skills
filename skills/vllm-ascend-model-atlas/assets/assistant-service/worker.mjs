@@ -97,10 +97,13 @@ function providerMessages(data){
     history.push({role:"user",content:pair.q.slice(0,460)},{role:"assistant",content:pair.a.slice(0,1050)});
   }
   if(data.web!==undefined&&typeof data.web!=="boolean")return;
+  const budgets=data.context.retrieval?.models;
+  const units=Array.isArray(budgets)&&budgets.some(m=>m?.blockBudget)?
+    "\n涉及选块时请核对 blockBudget 的字段、单位和当前块规则。先区分块数与 token 数、完整历史块与当前块前缀，按每个 KV 组计算，一次换算即可。用乘式复核最大历史 token 数，另列当前块是否占用名额。配置的 topk 与论文的 k 可能使用不同单位，先统一单位再判断是否矛盾。注意区分索引头和主注意力头。":"";
   const search=data.web===true?
-    "用户本轮开启了联网搜索。请用 deepseek_web_search 检索问题涉及的公开事实，优先采用原始论文、官方文档和可信来源，关注日期及版本，用工具提供的引用支撑结论。只搜索公开主题关键词，禁止把个人信息、聊天记录、选文、凭据、私有配置或学习进度用于查询。搜索无结果时明确说明，不编造出处。":
+    "用户本轮开启了联网搜索。请用 deepseek_web_search 检索问题涉及的公开事实，优先采用原始论文、官方文档和可信来源，关注日期及版本，用工具提供的引用支撑结论。逐项核对网页原文和配置字段含义。优先引用原作者发布的材料，将图谱依据、第三方转载与实际查到的原文区分开。网页没给出的数字不得声称已获网页证实。只搜索公开主题关键词，禁止把个人信息、聊天记录、选文、凭据、私有配置或学习进度用于查询。搜索无结果时明确说明，不编造出处。":
     "本轮未开启互联网搜索。不要声称已联网，也不要把历史回答中的网页信息当作刚刚核实的事实。";
-  return [{role:"system",content:SYSTEM+"\n"+search},...history,
+  return [{role:"system",content:SYSTEM+units+"\n"+search},...history,
     {role:"user",content:"当前图谱资料（JSON）\n"+context+"\n\n我的问题\n"+data.question.trim()+
       (data.deep?"\n这次请深入讲解，给出具体推导或例子。":"")}];
 }

@@ -56,6 +56,7 @@ test('Access, origin, no plain conversations in D1, bounded usage and signed req
     if(req.tools){
       assert.deepEqual(req.tools,[{type:'deepseek_web_search'}]);assert.equal(req.thinking.type,'disabled');
       assert.equal(req.tool_choice,undefined);assert(req.messages[0].content.includes('联网搜索'));
+      assert.equal(req.messages[0].content.includes('blockBudget'),calls===4);
       if(calls===10)return new Response('provider details',{status:400});
       const link={url:'https://example.org/report',title:'论文',snippet:'hidden excerpt'};
       const call={type:'deepseek_web_search',kind:'search',status:calls===8?'failed':'completed',
@@ -95,7 +96,8 @@ test('Access, origin, no plain conversations in D1, bounded usage and signed req
   assert.equal((await send('ask',await envelope({web:'true'}))).status,400);
   assert.equal((await send('ask',await envelope({web:true}),origin,{...env,ATLAS_WEB_DISABLED:'1'})).status,503);
   for(const status of ['cited','results','results','empty','failed','unused']){
-    const response=await send('ask',await envelope({web:true}));
+    const context={model:'全站图谱',retrieval:{models:status==='cited'?[{blockBudget:{unit:'块'}}]:[]}};
+    const response=await send('ask',await envelope({web:true,context}));
     const raw=await response.text();
     assert(!/hidden|javascript:|localhost|127\.0\.0\.1|data:text/.test(raw));
     const frames=raw.trim().split('\n').map(x=>JSON.parse(x));
