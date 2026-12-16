@@ -2,6 +2,7 @@
 const encoder=new TextEncoder();
 const hex=bytes=>Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
 const errors={
+  grant:'本轮授权已过期，请重新提问。',
   invalid:'内容太长或格式不符，请缩短问题再试。',
   web_offline:'联网搜索暂不可用。可关闭联网搜索后重新提问。',
   offline:'Atlas 已暂停服务。图谱和本地记录仍然可用。',
@@ -35,7 +36,7 @@ export async function authorize(url,passphrase,signal){
   return {id:d.id,key,offset:d.serverTime-Date.now()};
 }
 
-export async function ask(url,device,request,signal,onText,onWeb=()=>{},retimed=false){
+async function signed(url,device,request,signal,retimed=false){
   const payload=JSON.stringify({...request,time:Date.now()+device.offset,nonce:hex(crypto.getRandomValues(new Uint8Array(16)))});
   const signature=hex(await crypto.subtle.sign('HMAC',device.key,encoder.encode('atlas:ask:v1\n'+payload)));
   const res=await post(url+'/v1/ask',{id:device.id,payload,signature},signal);
@@ -43,10 +44,23 @@ export async function ask(url,device,request,signal,onText,onWeb=()=>{},retimed=
     const d=await parse(res);
     if(!retimed&&d.error==='clock'&&Number.isSafeInteger(d.serverTime)){
       device.offset=d.serverTime-Date.now();
-      return ask(url,device,request,signal,onText,onWeb,true);
+      return signed(url,device,request,signal,true);
     }
     throw failure(d.error);
   }
+  return res;
+}
+
+export async function decide(url,device,request,signal){
+  const response=await signed(url,device,request,signal);
+  if(!response.headers.get('content-type')?.includes('application/json'))throw failure('service');
+  const step=await parse(response);
+  if(!step?.result||!step.result.reply&&(!['audit','answer'].includes(step.next)||typeof step.grant!=='string'))throw failure('service');
+  return step;
+}
+
+export async function ask(url,device,request,signal,onText,onWeb=()=>{}){
+  const res=await signed(url,device,request,signal);
   if(!res.body||!res.headers.get('content-type')?.includes('ndjson'))throw failure('service');
   const reader=res.body.getReader(),decoder=new TextDecoder();
   let data='';

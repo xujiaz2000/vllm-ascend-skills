@@ -33,7 +33,7 @@ if(plugin){
     assert(!api.username&&!api.password&&!api.search&&!api.hash&&api.pathname==='/');
     assert(api.protocol==='https:'||(api.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(api.hostname)));
   }
-  for(const f of ['atlas.js','atlas.css','panel.js','client.js','study.js','format.js','compare.js']){
+  for(const f of ['atlas.js','atlas.css','panel.js','client.js','study.js','format.js','compare.js','agent.js','library.js']){
     const file='plugins/atlas/'+f;
     assert.equal(read(path.join(path.dirname(process.argv[2]),file)),asset(file),file);
   }

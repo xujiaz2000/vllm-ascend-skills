@@ -96,6 +96,7 @@
 .at-sources summary{cursor:pointer;font-weight:560;padding:6px 9px;color:var(--accent)}
 .at-sources summary:hover,.at-sources a:hover{background:var(--hover)}
 .at-sources a{display:block;overflow-wrap:anywhere;text-decoration:none;color:inherit;border-top:1px solid var(--line);padding:7px 10px}
+.at-sources details>div{padding:7px 10px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .at-sources small{display:block;color:var(--accent);font-size:.7rem;overflow-wrap:anywhere}
 .at-tools [data-at=web],.at-tools [data-at=deep],.at-tools .at-icon{flex-shrink:0}
 .at-tools .at-size{font-size:.7rem;min-width:0;overflow:hidden}

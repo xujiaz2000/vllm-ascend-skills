@@ -66,7 +66,7 @@ function registerAtlasData(spec) {
     return finish(width,y-gap+24);
   }
   registerModel({
-    id:spec.id,name:spec.name,logo:'example',summary:spec.summary,about:spec.about,fromData:true,
+    id:spec.id,name:spec.name,logo:'example',summary:spec.summary,about:spec.about,fromData:true,atlasPublic:spec.atlasPublic===true,
     series:spec.series,released:spec.released,
     links:spec.links.slice(0,4),resources:spec.links.slice(4),metrics:spec.metrics,facts:spec.facts,
     weightNote:spec.weightNote,config:spec.config,symbols:spec.symbols,

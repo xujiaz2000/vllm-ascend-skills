@@ -64,6 +64,9 @@ def read_spec(data):
     require(isinstance(data, dict), "顶层应为 JSON 对象")
     spec = {k: text(data.get(k), k) for k in ("id", "name", "summary", "about")}
     spec["series"] = text(data.get("series", spec["name"]), "series").strip()
+    if "atlasPublic" in data:
+        require(isinstance(data["atlasPublic"], bool), "atlasPublic 必须为布尔值")
+        spec["atlasPublic"] = data["atlasPublic"]
     if "released" in data:
         value = text(data["released"], "released")
         require(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value), "released 需为 YYYY-MM-DD")

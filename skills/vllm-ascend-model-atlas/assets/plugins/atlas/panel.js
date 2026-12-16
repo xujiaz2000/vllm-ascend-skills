@@ -1,5 +1,6 @@
-import {authorize,ask,deviceRecord} from './client.js';
-import {loadStudy,saveStudy,clearAllStudy,forgetStudy,recordVisit,locationOf,mark,requestFor,suggestions} from './study.js';
+import {runAgent} from './agent.js';
+import {authorize,deviceRecord} from './client.js';
+import {loadStudy,saveStudy,clearAllStudy,forgetStudy,recordVisit,locationOf,mark,suggestions} from './study.js';
 import {escapeText as esc,format,icon} from './format.js';
 import {createRetriever} from './compare.js';
 
@@ -98,7 +99,7 @@ export function mount(host){
     pick('hints').hidden=!welcome.hidden;
     pick('deep').setAttribute('aria-pressed',String(deep));
     pick('web').setAttribute('aria-pressed',String(web));
-    el('.at-private').textContent=web?'允许 DeepSeek 按需联网 · 请勿输入私人信息':'提问时将问题与相关资料发给 DeepSeek';
+    el('.at-private').textContent=web?'允许按需联网 · 复杂问题会额外核验':'仅检索站内资料 · 由 DeepSeek 规划与回答';
     el('.at-size').textContent=question.value.length>1250?question.value.length+'/1500':'';
     submit.disabled=!pending&&!question.value.trim();
     submit.setAttribute('aria-label',pending?'停止生成':'发送问题');
@@ -125,19 +126,28 @@ export function mount(host){
   }
   function sources(t){
     const group=(label,items)=>items.length?'<details><summary>'+esc(label)+' · '+items.length+'</summary>'+items.join('')+'</details>':'';
-    const local=(Array.isArray(t.refs)?t.refs:[]).slice(0,24).flatMap(ref=>{
+    const records=new Set();
+    const local=(Array.isArray(t.refs)?t.refs:[]).slice(0,38).flatMap(ref=>{
       if(typeof ref?.route!=='string'||ref.route.length>600||typeof ref.title!=='string')return [];
       const p=new URLSearchParams(ref.route);
       const model=host.models.find(m=>m.id===p.get('model')&&Object.hasOwn(m.views,p.get('view')));
       if(!model)return [];
-      const calculation=typeof ref.calculation==='string'?'<small>每组上限 · '+esc(ref.calculation.slice(0,135))+'</small>':'';
-      const config=calculation&&!model.fromData&&model.links?.find(([,url])=>/^https:\/\/huggingface\.co\/[^?#]+\/config\.json$/.test(url))?.[1];
+      const config=!model.fromData&&!records.has(model.id)&&model.links?.find(([,url])=>url===ref.config&&/^https:\/\/huggingface\.co\/[^?#]+\/config\.json$/.test(url))?.[1];
+      records.add(model.id);
       const link=config?'<a href="'+esc(config)+'" target="_blank" rel="noopener noreferrer">'+esc(model.name)+' · 原始配置 ↗</a>':'';
-      return ['<a href="#'+esc(String(p))+'" target="_blank" rel="noopener noreferrer">'+esc(ref.title.slice(0,160))+calculation+'</a>'+link];
+      return ['<a href="#'+esc(String(p))+'" target="_blank" rel="noopener noreferrer">'+esc((ref.id?String(ref.id).slice(0,7)+' · ':'')+ref.title.slice(0,160))+'</a>'+link];
     });
     const papers=(retriever.papersFor?.(t.retrieval?.papers)||[]).map(p=>
       '<a href="'+esc(p.url)+'" target="_blank" rel="noopener noreferrer">'+esc(p.title)+
       '<small>'+esc(p.firstAuthor)+' · arXiv '+p.preprintYear+' ↗</small></a>');
+    const proof=[];
+    for(const item of (Array.isArray(t.review?.checks)?t.review.checks:[]).slice(0,6)){
+      if(Array.isArray(item))proof.push('<div>'+esc(item[0])+' · '+esc(item[1])+'</div>');
+    }
+    for(const item of (Array.isArray(t.review?.math)?t.review.math:[]).slice(0,6)){
+      if(Number.isFinite(item?.value)&&Array.isArray(item.sources))proof.push('<div>'+esc(item.label)+'<br><strong>'+
+        esc(item.expression)+' = '+esc(item.value)+'</strong> · '+esc(item.sources.join(' / '))+'</div>');
+    }
     const rows=webSources(t.web);
     const links=rows.map(item=>'<a target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" href="'+esc(item.url)+'">'+
       esc(item.title)+'<small>'+esc(item.domain)+'</small></a>');
@@ -146,7 +156,7 @@ export function mount(host){
     const state=t.web?.status;
     const hint=t.web&&!links.length?(t.state==='error'?'联网回答未完成':status[state]||status.empty):'';
     return (hint?'<span role="status">'+esc(hint)+'</span>':'')+
-      group('图谱收录 · 论文原文',papers)+group(state==='cited'?'已联网 · 引用网页':'已联网 · 检索结果',links)+group('图谱依据',local);
+      group('图谱收录 · 论文原文',papers)+group(state==='cited'?'已联网 · 引用网页':'已联网 · 检索结果',links)+group('摘录与计算',proof)+group('图谱依据',local);
   }
   function conversationItem(t){
     const row=document.createElement('article');
@@ -166,7 +176,7 @@ export function mount(host){
     answer.classList.remove('at-working');answer.innerHTML=format(t.a||'');
     row.querySelector('.at-sources').innerHTML=sources(t);
     const feedback=row.querySelector('.at-feedback');
-    feedback.innerHTML='<span>'+esc(t.error||(t.checked?'已按图谱校正块大小描述。':''))+'</span>'+
+    feedback.innerHTML='<span>'+esc(t.error||t.notice||(t.review?.incomplete?'本轮核验不完整，请查看原始依据。':t.review?.rejected?'已排除未通过校验的摘录或算式。':''))+'</span>'+
       (t.a?control('copy','复制回答','copy'):'')+
       (t.state!=='done'?inputButton('local','看图谱原文','node')+control('retry','重新提问','retry'):'');
   }
@@ -202,9 +212,9 @@ export function mount(host){
       content='<h4>'+esc(loc.model)+'</h4>'+
         (device?inputButton('history','清除本模型对话','bubble'):'')+inputButton('reset','重置本模型学习记录','erase')+
         '<h4>当前浏览器</h4>'+(device?inputButton('lock','锁定此浏览器','lock'):'')+inputButton('purge','清除 Atlas 全部本机数据','erase')+
-        '<p>按模型保留最近 40 轮对话。提问时向 DeepSeek 发送问题、自动检索的图谱摘录和本模型最近 4 轮问答。涉及当前节点时还会发送选文和学习进度。其他模型的私人对话与进度不会被检索。</p>'+
+        '<p>按模型保留最近 40 轮对话。提问时，DeepSeek 会收到问题、公开型号目录与匹配标题、当前节点和选文、图谱摘录，以及本模型最近最多 4 轮问答。需要时会附上学习进度。其他模型的私人对话与进度不会被检索。</p>'+
         '<p>联网搜索默认关闭。开启后，DeepSeek 可按问题检索公开网页，可能增加用量。刷新或锁定后恢复关闭。请勿输入个人信息、口令或密钥。</p>'+
-        '<p>当前使用 DeepSeek V4.1 Flash。每台设备每分钟最多 10 次，全站每天共 200 次，北京时间零点重置。AI 可能出错，请核对图谱原始资料。</p>';
+        '<p>当前使用 DeepSeek V4.1 Flash。每轮按需规划、核验和回答，最多 3 次模型调用。每台设备每分钟最多 10 次提问，全站每天共 200 次，北京时间零点重置。AI 可能出错，请核对图谱原始资料。</p>';
     }
     const title={progress:'学习记录',local:'图谱原文',settings:'本机数据',hints:'推荐问题'}[mode];
     const back=control('chat','返回对话','x');
@@ -334,17 +344,7 @@ export function mount(host){
   async function send(){
     if(pending||!device||!question.value.trim())return;
     const q=question.value.trim();
-    const last=book.history.findLast(t=>t.state==='done');
-    let request,search;
-    try{
-      search=retriever.search(loc,q,last,previousModel,quote);
-      request=requestFor(loc,book,q,deep,quote,search);
-      if(web)request.web=true;
-    }catch{
-      info('本轮图谱资料读取失败，请缩短问题或选文后重试。');return;
-    }
-    const turn={q,a:'',loc:locationOf(loc),quote,deep,retrieval:search.state,refs:search.refs,
-      web:web?{status:'pending'}:undefined,state:'pending'};
+    const turn={q,a:'',loc:locationOf(loc),quote,deep,web:web?{status:'pending'}:undefined,state:'pending'};
     const controller=new AbortController();
     book.history.push(turn);
     if(book.history.length>40){book.history.shift();thread.firstElementChild?.remove()}
@@ -352,26 +352,24 @@ export function mount(host){
     thread.append(row);welcome.hidden=true;
     const answer=row.querySelector('.at-answer');
     const job=pending={controller,turn,row};
-    const timer=setTimeout(()=>controller.abort(),98000);
+    const timer=setTimeout(()=>controller.abort(),157000);
     question.value=quote='';info();controls();focusInput();
     scroller.scrollTop=scroller.scrollHeight;
     try{
-      const truncated=await ask(endpoint,device,request,controller.signal,part=>{
+      const truncated=await runAgent({index:retriever,loc,book,turn,previousModel,signal:controller.signal,endpoint,device,web,
+        progress:label=>{if(pending===job&&!turn.a)answer.textContent=label},
+        onText:part=>{
         if(pending!==job)return;
         const stick=scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<80;
         turn.a+=part;answer.textContent=turn.a;
         if(stick)scroller.scrollTop=scroller.scrollHeight;
-      },report=>{
-        if(pending!==job||!request.web)return;
+      },onWeb:report=>{
+        if(pending!==job||!turn.web)return;
         turn.web={status:report.status,sources:webSources(report)};
         if(!turn.a)finishRow(row,turn);
-      });
+      }});
       if(pending!==job)return;
-      if(request.web&&['pending','searching'].includes(turn.web?.status))turn.web={status:'failed'};
-      if(!request.web&&retriever.checkBlockOrder){
-        const checked=retriever.checkBlockOrder(turn.a,request.context);
-        if(checked!==turn.a){turn.a=checked;turn.checked=true}
-      }
+      if(turn.web&&['pending','searching'].includes(turn.web.status))turn.web={status:'failed'};
       turn.state='done';
       if(truncated)turn.error='已达单次长度上限，可继续追问。';
     }catch(e){

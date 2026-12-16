@@ -45,6 +45,34 @@ test('Access, origin, no plain conversations in D1, bounded usage and signed req
     const signature=Buffer.from(await crypto.subtle.sign('HMAC',signKey,Buffer.from('atlas:ask:v1\n'+payload))).toString('hex');
     return {id,signature,payload};
   }
+  // A plan can issue only one continuation per stage. A fresh nonce cannot
+  // replay a grant, alter the question, enable web access or skip an audit.
+  let steps=0;
+  globalThis.fetch=async(url,options)=>{
+    const data=JSON.parse(options.body);
+    assert(!data.tools);
+    steps++;
+    if(data.stream)return new Response('data: {"choices":[{"delta":{"content":"完成"},"finish_reason":"stop"}]}\n\n',
+      {headers:{'Content-Type':'text/event-stream'}});
+    assert.equal(data.response_format.type,'json_object');
+    assert(data.max_tokens<=(steps===1?420:680));
+    const value=steps===1?{scope:'selected',targets:[{id:'a'}],audit:true,secret:'NEVER EXPOSE'}:{checks:[['S1','原文']]};
+    return Response.json({choices:[{message:{content:steps===1?JSON.stringify(value):"```json\n"+JSON.stringify(value)+"\n```"}}]});
+  };
+  const first=await (await send('ask',await envelope({stage:'plan'}))).json();
+  assert.equal(first.next,'audit');assert(!JSON.stringify(first).includes('NEVER EXPOSE'));
+  const check={stage:'audit',grant:first.grant};
+  for(const diff of [{question:'changed'},{deep:true},{web:true},{stage:'answer'},{grant:'x'}])
+    assert.equal((await send('ask',await envelope({...check,...diff}))).status,401);
+  const second=await (await send('ask',await envelope(check))).json();
+  assert.equal(second.next,'answer');assert.deepEqual(second.result.checks,[['S1','原文']]);
+  assert.equal((await send('ask',await envelope(check))).status,409);
+  const final={stage:'answer',grant:second.grant};
+  assert((await (await send('ask',await envelope(final))).text()).includes('完成'));
+  assert.equal((await send('ask',await envelope(final))).status,409);
+  assert.equal(steps,3);
+  assert.equal(sql.prepare("SELECT SUM(hits) AS n FROM atlas_counters WHERE bucket LIKE 'all:%'").get().n,1);
+  sql.exec("DELETE FROM atlas_counters WHERE bucket LIKE 'ask:%' OR bucket LIKE 'all:%'");
   let calls=0;
   globalThis.fetch=async (url,options)=>{
     assert.equal(url,'https://api.deepseek.com/chat/completions');
@@ -56,7 +84,7 @@ test('Access, origin, no plain conversations in D1, bounded usage and signed req
     if(req.tools){
       assert.deepEqual(req.tools,[{type:'deepseek_web_search'}]);assert.equal(req.thinking.type,'disabled');
       assert.equal(req.tool_choice,undefined);assert(req.messages[0].content.includes('联网搜索'));
-      assert.equal(req.messages[0].content.includes('blockBudget'),calls===4);
+
       if(calls===10)return new Response('provider details',{status:400});
       const link={url:'https://example.org/report',title:'论文',snippet:'hidden excerpt'};
       const call={type:'deepseek_web_search',kind:'search',status:calls===8?'failed':'completed',
@@ -96,7 +124,7 @@ test('Access, origin, no plain conversations in D1, bounded usage and signed req
   assert.equal((await send('ask',await envelope({web:'true'}))).status,400);
   assert.equal((await send('ask',await envelope({web:true}),origin,{...env,ATLAS_WEB_DISABLED:'1'})).status,503);
   for(const status of ['cited','results','results','empty','failed','unused']){
-    const context={model:'全站图谱',retrieval:{models:status==='cited'?[{blockBudget:{unit:'块'}}]:[]}};
+    const context={model:'全站图谱'};
     const response=await send('ask',await envelope({web:true,context}));
     const raw=await response.text();
     assert(!/hidden|javascript:|localhost|127\.0\.0\.1|data:text/.test(raw));

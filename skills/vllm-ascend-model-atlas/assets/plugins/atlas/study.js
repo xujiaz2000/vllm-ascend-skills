@@ -45,7 +45,7 @@ export function mark(loc,book){
   book.known=book.known.filter(x=>x.picked!==loc.picked);
   if(!was)book.known.unshift(locationOf(loc));
 }
-export function requestFor(loc,book,question,deep,highlight,search){
+export function requestFor(loc,book,question,deep,highlight,search,reserve=0){
   const progress={
     viewed:book.seen.length,viewCount:loc.total,
     recent:book.seen.slice(0,5).map(v=>v.page+' / '+v.title),
@@ -56,7 +56,7 @@ export function requestFor(loc,book,question,deep,highlight,search){
     {...loc.details,progress,selection:highlight||undefined}:{model:'全站图谱'};
   // Leave room for evidence from each named model inside the existing 7,200-character limit.
   const size=()=>JSON.stringify(context).length;
-  const target=search?(search.state.ids.length<=1?4100:2100):6900;
+  const target=search?(search.state.ids.length<=1?3200:1950):6900;
   for(const key of ['visibleModules','weights','modelFacts','dimensions','implementation','note','parameters']){
     if(size()<=target)break;
     delete context[key];
@@ -69,7 +69,7 @@ export function requestFor(loc,book,question,deep,highlight,search){
     }
   }
   if(search){
-    context.retrieval=search.collect(7060-size());
+    context.retrieval=search.collect(7060-size()-reserve);
     if(size()>7160)throw new RangeError('retrieval');
   }
   const history=book.history.filter(t=>t.a&&t.state==='done').slice(-4)
