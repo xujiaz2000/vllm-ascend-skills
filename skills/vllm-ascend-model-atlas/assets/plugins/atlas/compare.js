@@ -282,7 +282,7 @@ function blockBudget(m){
     const n=s.topk,b=s.region_block_size;
     if(n<1||b<1)return;
     return {config,field:'sparse_config.topk',unit:'完整历史块 / KV 组',
-      maxHistoryTokens:n*b,maxTotalTokens:(n+1)*b,
+      tokensPerBlock:b,maxHistoryTokens:n*b,maxTotalTokens:(n+1)*b,
       rule:'Step 5 Preview 稀疏层按块选取，当前块的可见前缀额外加入。配置 topk 是块数，官方技术解读中以 token 表示的 k 已经等于 topk × region_block_size。',
       calculation:n+' 个历史块 × '+b+' token = '+(n*b)+' token，另加当前块 1–'+b+' token，总上限 '+(n*b)+' + '+b+' = '+((n+1)*b)+' token'};
   }
@@ -292,7 +292,7 @@ function blockBudget(m){
     const n=s.sparse_topk_blocks,b=s.sparse_block_size;
     if(n<1||b<1)return;
     return {config,field:'sparse_attention_config.sparse_topk_blocks',unit:'含当前块的总块数 / KV 组',
-      maxHistoryTokens:(n-1)*b,maxTotalTokens:n*b,
+      tokensPerBlock:b,maxHistoryTokens:(n-1)*b,maxTotalTokens:n*b,
       rule:'当前块强制占一个名额，只读其因果可见部分。每组最多 '+n+' 块，共至多 '+(n*b)+' token。',
       calculation:(n-1)+' 个历史块 × '+b+' token = '+((n-1)*b)+' token，另读预算内的当前块 1–'+b+' token，总上限 '+((n-1)*b)+' + '+b+' = '+(n*b)+' token'};
   }
@@ -330,6 +330,7 @@ function fit(data,budget){
     if(doc.metrics)doc.metrics=doc.metrics.slice(0,4);
     for(const item of doc.modules){delete item.implementation;delete item.equation;delete item.parameters;item.description=clean(item.description,70)}
   }
+  if(!fits())delete data.blockOrder;
   while(!fits()&&docs.length){docs.pop();data.partial=true}
   return data;
 }
@@ -360,6 +361,23 @@ function requestedPapers(q){
 
 export function createRetriever(list){
   const byId=new Map(list.map(m=>[m.id,m])),table=aliases(list),index=new Map();
+  // Check only an unambiguous, two-sided reversal in a plain sentence.
+  // Do not rewrite questions, negations, quoted code, tables or outside topics.
+  function checkBlockOrder(answer,context){
+    const order=context.retrieval?.blockOrder;
+    if(!order||answer.includes('\x60\x60\x60'))return answer;
+    const {larger,smaller,summary}=order;
+    const large=/大块|块(?:长|粒度)?(?:更|较)?大|粒度(?:更|较)?粗/;
+    const small=/小块|块(?:长|粒度)?(?:更|较)?小|粒度(?:更|较)?细/;
+    return answer.replace(/[^。！\n]+。?/g,sentence=>{
+      if(sentence.length>360||/[|？?不非否错误假如`]/.test(sentence)||!large.test(sentence)||!small.test(sentence))return sentence;
+      const {ids,clauses}=mentions(sentence,table);
+      if(ids.length!==2||!ids.includes(larger)||!ids.includes(smaller))return sentence;
+      const big=clauses.get(larger),little=clauses.get(smaller);
+      if(!small.test(big)||large.test(big)||!large.test(little)||small.test(little))return sentence;
+      return summary;
+    });
+  }
   function search(loc,question,previous,previousModel,quote=''){
     const allowed=m=>!m.fromData||m.id===loc.id;
     const visible=list.filter(allowed);
@@ -460,6 +478,14 @@ export function createRetriever(list){
           else if(!doc.modules.length&&!literals.length)doc.note=layer!==undefined?'未匹配到指定层。':'未匹配到对应模块。';
           return doc;
         })};
+      if(data.models.length===2&&data.models.every(m=>m.blockBudget)){
+        const [big,small]=[...data.models].sort((a,b)=>b.blockBudget.tokensPerBlock-a.blockBudget.tokensPerBlock);
+        const a=big.blockBudget.tokensPerBlock,b=small.blockBudget.tokensPerBlock;
+        if(a>b)data.blockOrder={
+          larger:picked[data.models.indexOf(big)].m.id,smaller:picked[data.models.indexOf(small)].m.id,
+          summary:big.model+' 的块更大（每块 '+a+' token），'+small.model+' 的块更小（每块 '+b+' token）。'
+        };
+      }
       if(excluded)data.note='其他页面的自定义图谱未参与检索。';
       fit(data,budget);
       refs.length=0;
@@ -479,5 +505,5 @@ export function createRetriever(list){
     }
     return {includeHere,state,refs,collect};
   }
-  return {search,papersFor};
+  return {search,papersFor,checkBlockOrder};
 }

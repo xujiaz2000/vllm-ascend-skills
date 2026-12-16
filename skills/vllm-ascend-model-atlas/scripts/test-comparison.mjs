@@ -91,6 +91,13 @@ test('Step shorthand resolves independently of the current graph and carries blo
     assert.deepEqual(prepare('那它们的索引头数分别是多少？',last,here).state.ids,[mini,id]);
     assert.deepEqual(prepare('只看当前模型的选块',last,here).state.ids,[m.id]);
   }
+  const pair=prepare(question).context;
+  const bad='简单说：M3.1 是“小块多、历史 + 当前块一起算进同一个 16 块名额”；Step 5 是“大块少、历史块和当前块分开算，当前块额外读取”。';
+  const result=retriever.checkBlockOrder('先做索引。'+bad+'\n下文。',pair);
+  assert.match(result,/先做索引。MiniMax-M3.1-Flash 的块更大（每块 128 token），Step 5 的块更小（每块 8 token）。\n下文。/);
+  for(const good of ['M3.1 的块更大，Step 5 的块更小。','说 M3.1 块小而 Step 5 块大是错误的。','| M3.1 小块 | Step 大块 |']){
+    assert.equal(retriever.checkBlockOrder(good,pair),good);
+  }
   const example=prepare('Step 5 在位置 8194 的当前块示例').models[0];
   assert(example.modules.some(x=>x.exampleNote&&JSON.stringify(x).includes('4,099')));
   assert.equal(example.blockBudget.maxTotalTokens,4104);

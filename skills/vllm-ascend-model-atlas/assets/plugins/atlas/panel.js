@@ -166,7 +166,7 @@ export function mount(host){
     answer.classList.remove('at-working');answer.innerHTML=format(t.a||'');
     row.querySelector('.at-sources').innerHTML=sources(t);
     const feedback=row.querySelector('.at-feedback');
-    feedback.innerHTML='<span>'+esc(t.error||'')+'</span>'+
+    feedback.innerHTML='<span>'+esc(t.error||(t.checked?'已按图谱校正块大小描述。':''))+'</span>'+
       (t.a?control('copy','复制回答','copy'):'')+
       (t.state!=='done'?inputButton('local','看图谱原文','node')+control('retry','重新提问','retry'):'');
   }
@@ -368,6 +368,10 @@ export function mount(host){
       });
       if(pending!==job)return;
       if(request.web&&['pending','searching'].includes(turn.web?.status))turn.web={status:'failed'};
+      if(!request.web&&retriever.checkBlockOrder){
+        const checked=retriever.checkBlockOrder(turn.a,request.context);
+        if(checked!==turn.a){turn.a=checked;turn.checked=true}
+      }
       turn.state='done';
       if(truncated)turn.error='已达单次长度上限，可继续追问。';
     }catch(e){
