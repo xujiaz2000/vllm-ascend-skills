@@ -323,6 +323,31 @@ function fit(data,budget){
   while(!fits()&&docs.length){docs.pop();data.partial=true}
   return data;
 }
+// Curated primary records are independent of the provider's web citations.
+// Only known IDs can turn into links, including when a conversation is restored.
+const literature=[
+  ['1706.03762','Attention Is All You Need','Ashish Vaswani',/attention is all you need|transformer\s*(?:原始论文|原论文|原文)/i],
+  ['2205.14135','FlashAttention','Tri Dao',/\bflash[ -]?attention(?:[ -]?1)?(?![ -]?\d)\b/i],
+  ['2307.08691','FlashAttention-2','Tri Dao',/\bflash[ -]?attention[ -]?2\b/i],
+  ['2407.08608','FlashAttention-3','Jay Shah',/\bflash[ -]?attention[ -]?3\b/i],
+  ['2305.13245','GQA','Joshua Ainslie',/\bgqa\b|分组查询注意力/i],
+  ['2405.04434','DeepSeek-V2','DeepSeek-AI',/deepseek[ -]?v2(?!\.\d)/i],
+  ['2412.19437','DeepSeek-V3 Technical Report','DeepSeek-AI',/deepseek[ -]?v3(?!\.\d)/i],
+  ['2606.19348','DeepSeek-V4','DeepSeek-AI',/deepseek[ -]?v4(?!\.\d)/i],
+  ['2606.13392','MiniMax Sparse Attention','Xunhao Lai',/minimax sparse attention|\bmsa\b/i],
+  ['2510.26692','Kimi Linear','Kimi Team',/kimi[ -]?linear/i]
+];
+function papersFor(ids){
+  if(!Array.isArray(ids))return [];
+  return literature.filter(([id])=>ids.includes(id)).map(([id,title,author])=>({
+    title,firstAuthor:author,preprintYear:2000+Number(id.slice(0,2)),url:'https://arxiv.org/abs/'+id
+  }));
+}
+function requestedPapers(q){
+  const request=/论文|文献|原文|作者|年份|首发|哪年|技术报告|arxiv|authors?|papers?|publications?/i.test(q);
+  return literature.filter(([id,,,title])=>q.includes(id)||request&&title.test(q)).map(([id])=>id);
+}
+
 export function createRetriever(list){
   const byId=new Map(list.map(m=>[m.id,m])),table=aliases(list),index=new Map();
   function search(loc,question,previous,previousModel,quote=''){
@@ -334,8 +359,13 @@ export function createRetriever(list){
     const global=across.test(question)||inventory.test(question)||
       !!(roleOf(question)&&/所有|全部|哪些|哪几|哪款|有哪些/.test(question));
     const last=previous?.state==='done'&&(previous.retrieval||previous.comparison);
-    const followUp=last&&!explicit.length&&!global&&!quote&&!pointing.test(question)&&
-      (follow.test(question)||/^(?:还有|再看|再说|那|它们|二者|两者)/.test(question))&&!/只(?:看|讲|说|解释)|不(?:需要|用|再)?对比/.test(question);
+    const namedPapers=requestedPapers(question);
+    // Short questions about a previous choice often omit both the subject
+    // and a pronoun, e.g. “当前块算在预算内吗？”.
+    const budgetFollow=['稀疏索引','稀疏注意力'].includes(last?.focus)&&
+      /当前块|历史块|块大小|块长|每组|选块预算|名额|索引头/.test(question);
+    const followUp=last&&!namedPapers.length&&!explicit.length&&!global&&!quote&&!pointing.test(question)&&
+      (budgetFollow||follow.test(question)||/^(?:再看|再说)/.test(question))&&!/只(?:看|讲|说|解释)|不(?:需要|用|再)?对比/.test(question);
     const changeModel=explicit.length&&last&&/^(?:换成|那|再看)|呢[?？。]*$/.test(question);
     const prior=followUp||changeModel?last.focus:undefined;
     let ids=explicit.filter(id=>allowed(byId.get(id)));
@@ -370,7 +400,9 @@ export function createRetriever(list){
       same&&!number&&Array.isArray(last.numbers)?last.numbers:undefined;
     const layers=ids.length===1&&requested.length>1?requested:
       same&&!number&&Array.isArray(last.layers)?last.layers.filter(l=>/^\d{1,3}$/.test(l)).slice(0,6):undefined;
-    const selected=broad?visible:ids.map(id=>byId.get(id)).filter(Boolean);
+    const papers=namedPapers.length?namedPapers:followUp&&Array.isArray(last.papers)?last.papers:[];
+    const primary=papersFor(papers);
+    const selected=broad?(primary.length?[]:visible):ids.map(id=>byId.get(id)).filter(Boolean);
     const ranked=selected.map((m,k)=>{
       const topic=perTopic?.[k]||focus;
       const layer=perLayer?perLayer[k]:number;
@@ -394,12 +426,13 @@ export function createRetriever(list){
       picked=ranked.sort((a,b)=>b.score-a.score);
       if(!global)picked=picked.filter(r=>r.score>=Math.max(focus?10:16,ranked[0]?.score*.48)).slice(0,5);
     }
-    const state={ids:picked.map(r=>r.m.id),focus,topics:perTopic,layers,
+    const state={ids:picked.map(r=>r.m.id),focus,topics:perTopic,layers,papers:primary.length?papers:undefined,
       numbers:perLayer||(number!==undefined?picked.map(()=>number):undefined)};
     const refs=[];
     function collect(budget){
       const data={focus:perTopic?distinct(perTopic.filter(Boolean)).join(' / '):methods.length>1?methods.join(' / '):focus,
-        scope:!picked.length?'开放问题，未找到直接相关的图谱资料':broad&&!global?'全站检索的相关示例，非完整清单':
+        primaryPapers:primary.length?primary:undefined,
+        scope:primary.length?'图谱收录的原始文献，按标题或编号匹配。区分预印本年份与正式发表年份，区分图谱原文和本轮实际查到的网页。':!picked.length?'开放问题，未找到直接相关的图谱资料':broad&&!global?'全站检索的相关示例，非完整清单':
           broad?'全部公开图谱，按相关性排序':'按问题指定的型号检索',
         models:picked.map(({m,topic,layer,matches,literals,failed})=>{
           const modes={};
@@ -436,5 +469,5 @@ export function createRetriever(list){
     }
     return {includeHere,state,refs,collect};
   }
-  return {search};
+  return {search,papersFor};
 }

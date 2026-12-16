@@ -61,6 +61,13 @@
 .at-feedback{margin-top:3px;gap:3px}
 .at-feedback>span{flex:1;color:var(--gold)}
 .at-answer pre,.at-answer .at-display{display:block;overflow:auto;padding:9px 10px;background:var(--base);border-radius:9px;max-width:100%;margin:8px 0;line-height:1.65}
+.at-table{overflow:auto;max-width:100%;margin:10px 0;border:1px solid var(--line);border-radius:8px}
+.at-table table{width:100%;border-collapse:collapse;font-size:.81rem;line-height:1.56}
+.at-table :is(th,td){min-width:7em;text-align:left;vertical-align:top;padding:7px 8px;white-space:normal;overflow-wrap:anywhere}
+.at-table tr>*+*{border-left:1px solid var(--line)}
+.at-table td{border-top:1px solid var(--line)}
+.at-table th{background:var(--tint);color:var(--fg);font-weight:620}
+.at-table tr>:first-child{min-width:4.5em}
 .at-answer .katex-display{margin:0}
 .at-answer .katex{font-size:1.08em}
 .at-answer .at-inline{display:inline-block;max-width:100%;overflow:auto;vertical-align:middle}

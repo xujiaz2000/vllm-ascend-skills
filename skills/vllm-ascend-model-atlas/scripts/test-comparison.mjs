@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRetriever} from '../assets/plugins/atlas/compare.js';
+import {format} from '../assets/plugins/atlas/format.js';
 import {requestFor} from '../assets/plugins/atlas/study.js';
 const root=new URL('../assets/',import.meta.url);
 const ctx=vm.createContext({console,TextDecoder});
@@ -81,6 +82,7 @@ test('Step shorthand resolves independently of the current graph and carries blo
       assert.match(b.blockBudget.config,/stepfun-ai\/Step-5-Preview\/.*config\.json$/);
       assert.equal(result.refs.filter(r=>r.calculation).length,2);
     }
+    assert.deepEqual(prepare('当前块算在预算内吗？',last,here).state.ids,[mini,id]);
     assert.deepEqual(prepare('那它们的索引头数分别是多少？',last,here).state.ids,[mini,id]);
     assert.deepEqual(prepare('只看当前模型的选块',last,here).state.ids,[m.id]);
   }
@@ -134,6 +136,25 @@ test('Search the full atlas, answer open questions and follow up within a single
   assert.deepEqual(memory.models.filter(m=>m.modules.length).map(x=>x.model),[models.get(ds).name]);
   assert(prepare('KDA是什么').state.ids.includes(kimi));
   assert(prepare('GDN是什么').state.ids.includes(qwen));
+});
+test('Paper requests get distinct primary records even when web citations are incomplete',()=>{
+  const question='请联网查原始论文 Attention Is All You Need 和 FlashAttention 的第一作者与年份';
+  const a=prepare(question);
+  assert.deepEqual(a.primaryPapers.map(p=>p.firstAuthor),['Ashish Vaswani','Tri Dao']);
+  assert.deepEqual(a.primaryPapers.map(p=>p.preprintYear),[2017,2022]);
+  assert.deepEqual(a.state.ids,[]);
+  assert.deepEqual(prepare('那它们呢？',{state:'done',retrieval:a.state}).primaryPapers,a.primaryPapers);
+  assert.deepEqual(prepare('FlashAttention-2 的论文').state.papers,['2307.08691']);
+  assert.deepEqual(retriever.papersFor(['javascript:alert(1)','9999.12345']),[]);
+  assert.equal(prepare('给我讲解一个不相关的概念').primaryPapers,undefined);
+});
+test('Pipe tables render comparison columns with escaped cells and preserve code fences',()=>{
+  const raw='| 项目 | **A** | B |\n|---|:---|---:|\n| 块数 | 16 | 512 |\n| 标签 | <img onerror=bad> | a\\|b |';
+  const table=format(raw);
+  assert(table.includes('<table>')&&table.includes('<strong>A</strong>'));
+  assert(!table.includes('<img'));assert(table.includes('&lt;img'));assert(table.includes('a|b'));
+  assert.equal(table.match(/<td>/g).length,6);
+  assert(!format('\x60\x60\x60text\n'+raw+'\n\x60\x60\x60').includes('<table>'));
 });
 test('Other private graphs stay local and single-model sites work',()=>{
   const custom={...models.get(qwen),id:'example-local',name:'Example Local',fromData:true};

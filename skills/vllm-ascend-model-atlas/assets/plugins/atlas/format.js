@@ -7,7 +7,7 @@ function math(tex,display){
   }
   return '<code>'+escapeText(tex)+'</code>';
 }
-export function format(answer){
+function inlineText(answer){
   let html='',end=0;
   function plain(text){
     return escapeText(text).replace(/^#{1,5}\s+(.+)$/gm,'<b>$1</b>').replace(/^\s*[-*]\s+/gm,'• ').replaceAll('\n','<br>');
@@ -22,6 +22,40 @@ export function format(answer){
     end=match.index+match[0].length;
   }
   return html+plain(answer.slice(end));
+}
+
+// Recognize simple pipe tables outside fenced code. Each cell uses the same
+// escaped text/KaTeX rendering path as prose. Keep unsupported syntax intact.
+function cells(line){
+  const s=line?.trim();
+  if(!s?.startsWith('|')||!s.endsWith('|'))return [];
+  return s.slice(1,-1).split(/(?<!\\)\|/).map(x=>x.trim().replaceAll('\\|','|'));
+}
+export function format(answer){
+  const lines=String(answer).split('\n');
+  let html='',start=0,fenced=false;
+  for(let i=0;i<lines.length-2;i++){
+    if(/^\s*\x60{3}/.test(lines[i])){fenced=!fenced;continue}
+    if(fenced)continue;
+    const head=cells(lines[i]);
+    if(head.length<2||head.length>10)continue;
+    const rule=cells(lines[i+1]);
+    if(rule.length!==head.length||!rule.every(v=>/^:?-{2,}:?$/.test(v)))continue;
+    const rows=[];
+    let j=i+2;
+    while(j<lines.length){
+      const row=cells(lines[j]);
+      if(row.length!==head.length)break;
+      rows.push(row);j++;
+    }
+    if(!rows.length)continue;
+    const render=(row,tag)=>'<tr>'+row.map(value=>'<'+tag+'>'+inlineText(value)+'</'+tag+'>').join('')+'</tr>';
+    html+=inlineText(lines.slice(start,i).join('\n'))+
+      '<div class="at-table" role="region" aria-label="回答表格" tabindex="0"><table><thead>'+
+      render(head,'th')+'</thead><tbody>'+rows.map(row=>render(row,'td')).join('')+'</tbody></table></div>';
+    start=j;i=j-1;
+  }
+  return html+inlineText(lines.slice(start).join('\n'));
 }
 
 const shapes={

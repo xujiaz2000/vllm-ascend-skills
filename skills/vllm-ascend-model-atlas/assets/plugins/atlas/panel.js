@@ -110,7 +110,7 @@ export function mount(host){
     else if(!durable&&device)info('本机存储不可用，刷新后需要重新解锁。');
     else if(!studyOK)info('无法保存进度，记录仅保留在当前页面。');
   }
-  // Revalidate both kinds of sources on every render, including restored history.
+  // Revalidate sources on every render, including restored history.
   function webSources(data){
     if(!Array.isArray(data?.sources))return [];
     return data.sources.slice(0,10).flatMap(item=>{
@@ -135,6 +135,9 @@ export function mount(host){
       const link=config?'<a href="'+esc(config)+'" target="_blank" rel="noopener noreferrer">'+esc(model.name)+' · 原始配置 ↗</a>':'';
       return ['<a href="#'+esc(String(p))+'" target="_blank" rel="noopener noreferrer">'+esc(ref.title.slice(0,160))+calculation+'</a>'+link];
     });
+    const papers=(retriever.papersFor?.(t.retrieval?.papers)||[]).map(p=>
+      '<a href="'+esc(p.url)+'" target="_blank" rel="noopener noreferrer">'+esc(p.title)+
+      '<small>'+esc(p.firstAuthor)+' · arXiv '+p.preprintYear+' ↗</small></a>');
     const rows=webSources(t.web);
     const links=rows.map(item=>'<a target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" href="'+esc(item.url)+'">'+
       esc(item.title)+'<small>'+esc(item.domain)+'</small></a>');
@@ -143,7 +146,7 @@ export function mount(host){
     const state=t.web?.status;
     const hint=t.web&&!links.length?(t.state==='error'?'联网回答未完成':status[state]||status.empty):'';
     return (hint?'<span role="status">'+esc(hint)+'</span>':'')+
-      group(state==='cited'?'已联网 · 引用网页':'已联网 · 检索结果',links)+group('图谱依据',local);
+      group('图谱收录 · 论文原文',papers)+group(state==='cited'?'已联网 · 引用网页':'已联网 · 检索结果',links)+group('图谱依据',local);
   }
   function conversationItem(t){
     const row=document.createElement('article');
