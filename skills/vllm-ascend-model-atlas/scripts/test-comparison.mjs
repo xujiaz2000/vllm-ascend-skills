@@ -78,6 +78,11 @@ test('Step shorthand resolves independently of the current graph and carries blo
       assert(b.modules.some(n=>n.module==='选块与回读'));
       assert.match(a.blockBudget.calculation,/15 个历史块 × 128 token = 1920/);
       assert.match(b.blockBudget.calculation,/512 个历史块 × 8 token = 4096/);
+      assert.equal(a.blockBudget.maxHistoryTokens,1920);
+      assert.equal(a.blockBudget.maxTotalTokens,2048);
+      assert.equal(b.blockBudget.maxHistoryTokens,4096);
+      assert.equal(b.blockBudget.maxTotalTokens,4104);
+      assert(!JSON.stringify(b).includes('4,099'));
       assert.match(a.blockBudget.config,/MiniMaxAI\/MiniMax-M3\.1-Flash\/.*config\.json$/);
       assert.match(b.blockBudget.config,/stepfun-ai\/Step-5-Preview\/.*config\.json$/);
       assert.equal(result.refs.filter(r=>r.calculation).length,2);
@@ -86,6 +91,9 @@ test('Step shorthand resolves independently of the current graph and carries blo
     assert.deepEqual(prepare('那它们的索引头数分别是多少？',last,here).state.ids,[mini,id]);
     assert.deepEqual(prepare('只看当前模型的选块',last,here).state.ids,[m.id]);
   }
+  const example=prepare('Step 5 在位置 8194 的当前块示例').models[0];
+  assert(example.modules.some(x=>x.exampleNote&&JSON.stringify(x).includes('4,099')));
+  assert.equal(example.blockBudget.maxTotalTokens,4104);
   for(const name of ['Step','Step 5','step5','StepFun','阶跃','阶跃星辰5','STEP-5']){
     assert.deepEqual(prepare(name+' 和 m3.1 的块大小').state.ids,[id,mini]);
   }

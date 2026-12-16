@@ -195,6 +195,11 @@ function rank(m,rows,loc,q,focus,number){
   const results=[];
   for(const row of rows){
     const {heading,text,path,name,en,view,i,id,open}=row;
+    // A worked example of a partly filled block is useful when requested.
+    // Its positional read count is not the model's maximum.
+    if(m.id==='step-5'&&view==='blocks'&&id==='current'&&
+       !/举例|例子|示例|例如|演示|位置\s*[\d,]+|\b8,?194\b|example/i.test(q)&&
+       !(loc.id===m.id&&loc.view===view&&loc.topic===name))continue;
     const mechanism=mechanisms.some(term=>(heading+' '+path+' '+text).toLowerCase().includes(term));
     const match=pattern?.test(heading),inView=pattern?.test(path);
     const exact=[name,en].some(t=>key(t).length>=2&&query.includes(key(t)));
@@ -252,6 +257,9 @@ function excerpt(m,row,q,section){
   const d=m.catalog(i,0,0,view)[id];
   const layer=layered?clean(m.label(i),32):undefined;
   const item={view:path,layer,mode:layered?clean(m.layers[i].mode,36):undefined,module:name,description:clean(d.desc,220),parameters:pairs(d.rows,6)};
+  if(m.id==='step-5'&&view==='blocks'&&['current','top'].includes(id)){
+    item.exampleNote='位置相关的例子，当前块只出现了部分词元。每组总计是这个位置的实际读取量。总上限见 blockBudget.maxTotalTokens。';
+  }
   if(/公式|推导|计算式|formula/i.test(q)||section==='公式')item.equation=clean(d.eqs?.[0]?.[0],260);
   if(/维度|形状|输入|输出|shape|张量|权重|I\/O|weight/i.test(q)||section?.startsWith('I/O')){
     item.inputs=pairs(d.ins,3);item.outputs=pairs(d.outs,3);
@@ -274,8 +282,9 @@ function blockBudget(m){
     const n=s.topk,b=s.region_block_size;
     if(n<1||b<1)return;
     return {config,field:'sparse_config.topk',unit:'完整历史块 / KV 组',
+      maxHistoryTokens:n*b,maxTotalTokens:(n+1)*b,
       rule:'Step 5 Preview 稀疏层按块选取，当前块的可见前缀额外加入。配置 topk 是块数，官方技术解读中以 token 表示的 k 已经等于 topk × region_block_size。',
-      calculation:n+' 个历史块 × '+b+' token = '+(n*b)+' token，另加当前块 1–'+b+' token'};
+      calculation:n+' 个历史块 × '+b+' token = '+(n*b)+' token，另加当前块 1–'+b+' token，总上限 '+(n*b)+' + '+b+' = '+((n+1)*b)+' token'};
   }
   if(m.id==='minimax-m3.1-flash'){
     const s=cfg?.sparse_attention_config;
@@ -283,8 +292,9 @@ function blockBudget(m){
     const n=s.sparse_topk_blocks,b=s.sparse_block_size;
     if(n<1||b<1)return;
     return {config,field:'sparse_attention_config.sparse_topk_blocks',unit:'含当前块的总块数 / KV 组',
+      maxHistoryTokens:(n-1)*b,maxTotalTokens:n*b,
       rule:'当前块强制占一个名额，只读其因果可见部分。每组最多 '+n+' 块，共至多 '+(n*b)+' token。',
-      calculation:(n-1)+' 个历史块 × '+b+' token = '+((n-1)*b)+' token，另读预算内的当前块 1–'+b+' token'};
+      calculation:(n-1)+' 个历史块 × '+b+' token = '+((n-1)*b)+' token，另读预算内的当前块 1–'+b+' token，总上限 '+((n-1)*b)+' + '+b+' = '+(n*b)+' token'};
   }
 }
 function reference(m,row){
