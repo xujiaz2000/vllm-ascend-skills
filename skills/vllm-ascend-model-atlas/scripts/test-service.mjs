@@ -53,6 +53,29 @@ test('Access, origin, no plain conversations in D1, bounded usage and signed req
     assert.equal(req.model,'deepseek-flash');assert(req.messages[0].content.includes('ELI5'));assert.equal(req.messages[1].role,'user');
     assert(!options.body.includes(env.DEEPSEEK_API_KEY));assert(!options.body.includes(env.ATLAS_PASSPHRASE));
     calls++;
+    if(req.tools){
+      assert.deepEqual(req.tools,[{type:'deepseek_web_search'}]);assert.equal(req.thinking.type,'disabled');
+      assert.equal(req.tool_choice,undefined);assert(req.messages[0].content.includes('联网搜索'));
+      if(calls===10)return new Response('provider details',{status:400});
+      const link={url:'https://example.org/report',title:'论文',snippet:'hidden excerpt'};
+      const call={type:'deepseek_web_search',kind:'search',status:calls===8?'failed':'completed',
+        sources:calls===7?[]:[link,{url:'javascript:alert(1)'},{url:'https://localhost/'},{url:'https://127.0.0.1/'}],
+        action:{queries:['hidden query']},signature:'hidden credential'};
+      const frames=[{delta:{content:'答复'}}];
+      if(calls!==9){
+        frames.unshift({server_tool_event:{type:'call_started',call:{type:call.type,kind:call.kind}}});
+        const done={server_tool_event:{type:'call_completed',call}};
+        if(calls!==6)frames.push(done);
+        if(calls!==5)frames.push({delta:{server_tool_calls:[{index:0,calls:[call]}]}});
+        if(calls===4)frames.push({delta:{annotations:[link,link,{url:'data:text/plain,abc'}].map(item=>({
+          type:'url_citation',url_citation:{...item,start_index:0,end_index:2}
+        }))}});
+      }
+      frames.push({delta:{},finish_reason:'stop'});
+      return new Response(frames.map(choice=>'data: '+JSON.stringify({choices:[choice]})+'\n\n').join(''),
+        {headers:{'Content-Type':'text/event-stream'}});
+    }
+    assert(!('tools' in req));assert(req.messages[0].content.includes('未开启互联网搜索'));
     if(calls===2)return new Response('provider details',{status:402});
     if(calls===3)return Response.redirect('https://example.invalid/');
     const content=Buffer.from(': comment\n\ndata: {"choices":[{"delta":{"reasoning_content":"skip"}}]}\n\ndata: {"choices":[{"delta":{"content":"甲乙"}}]}\r\n\r\ndata: {"choices":[{"delta":{"content":"丁"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
@@ -69,7 +92,20 @@ test('Access, origin, no plain conversations in D1, bounded usage and signed req
   assert.equal((await send('ask',request)).status,409);
   assert.equal((await (await send('ask',await envelope())).json()).error,'balance');
   assert.equal((await (await send('ask',await envelope())).json()).error,'upstream');
-  for(let i=0;i<7;i++)await (await send('ask',await envelope())).text();
+  assert.equal((await send('ask',await envelope({web:'true'}))).status,400);
+  assert.equal((await send('ask',await envelope({web:true}),origin,{...env,ATLAS_WEB_DISABLED:'1'})).status,503);
+  for(const status of ['cited','results','results','empty','failed','unused']){
+    const response=await send('ask',await envelope({web:true}));
+    const raw=await response.text();
+    assert(!/hidden|javascript:|localhost|127\.0\.0\.1|data:text/.test(raw));
+    const frames=raw.trim().split('\n').map(x=>JSON.parse(x));
+    assert(frames.at(-1).done);
+    const reports=frames.filter(f=>f.web).map(f=>f.web);
+    if(status!=='unused')assert.equal(reports[0].status,'searching');
+    assert.equal(reports.at(-1).status,status);
+    assert.equal(reports.at(-1).sources.length,['cited','results'].includes(status)?1:0);
+  }
+  assert.equal((await (await send('ask',await envelope({web:true}))).json()).error,'web_offline');
   assert.equal((await send('ask',await envelope())).status,429);
   assert.equal(calls,10);
   sql.exec("UPDATE atlas_counters SET hits = CASE WHEN bucket LIKE 'all:%' THEN 200 ELSE 1 END");

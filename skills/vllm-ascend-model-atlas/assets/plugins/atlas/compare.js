@@ -10,7 +10,7 @@ const follow=/它们|两者|二者|三者|前者|后者|这两|这几|各自|分
 const inventory=/哪些(?:具体)?(?:模型|型号|系列)|(?:能看到|可以看到|支持|图谱里有|收录了|可对比).{0,8}(?:多少|几款|其他|其它)(?:个|款)?模型|what models|which models/i;
 
 // Exact spellings take precedence over shorter names (GLM-5.3 vs GLM-5.3-Flash).
-// A family or abbreviated version is usable only if it uniquely identifies a model.
+// A family without an exact version expands to all its published variants.
 function aliases(list){
   const map=new Map();
   function add(s,id,priority=0){
@@ -105,7 +105,8 @@ const scopeOf=(loc,q,prior)=>{
   return roleOf(loc.topic+' '+loc.details.english)||roleOf(loc.page)||'架构总览';
 };
 const pairs=(xs,n=5)=>Array.from(xs||[]).slice(0,n).map(([a,b])=>[clean(a,35),clean(b,72)]);
-const layerNumber=s=>s?.match(/(?:\bL\s*|第\s*)(\d{1,3})(?:\s*层|\b)/i)?.[1];
+const layerNumbers=s=>distinct([...s.matchAll(/(?:\bL\s*|第\s*|layers\.)(\d{1,3})(?:\s*层|\b)/gi)].map(m=>m[1])).slice(0,6);
+const layerNumber=s=>layerNumbers(s)[0];
 function examples(m,v,number){
   if(!m.layerViews.includes(v))return [m.defaultLayer];
   const valid=m.levels(v);
@@ -115,162 +116,278 @@ function examples(m,v,number){
   const picks=new Map();
   for(const i of [m.defaultLayer,...m.searchLayers||[],...valid.map(l=>l.id)]){
     if(!m.validLayer(v,i))continue;
-    const l=m.layers[i],type=[l.mode,l.dense,l.moe,l.ff].join('/');
+    const l=m.layers[i],type=[l.mode,l.dense,l.moe,l.ff,l.mem,l.p].join('/');
     if(!picks.has(type))picks.set(type,i);
-    if(picks.size>=6)break;
+
   }
   return [...picks.values()];
 }
+// A local, per-plugin index. Cache one example per layer pattern and resolve exact
+// layer queries separately. Only keep compact searchable strings, never chat logs.
+const across=/全站|全图谱|(?:所有|全部|各种|多少款|哪(?:几|些|款|个)|其它|其他|不同|各|别的|每[个款]?)(?:的|款|个)?(?:模型|型号|系列|图谱|架构)|which models|all models|other models/i;
+const namedMechanism=/\b(?:kda|gdn|qsa|dsa|csa2?|hca|msa|mla|gqa|swa|engram|dflash|dspark|mtp|mhc)\b/ig;
+const pointing=/正在(?:读|看|学)|这里|这[一]?层|这个|这段|这块|本层|本模型|这个模型|当前|该模块|此处|这一|刚选|接下来|学过|进度|已懂|这条|该层|上一个模型|this (?:layer|model|node)|here\b/i;
+const overview=/总体|架构|总览|整体|全貌|结构|有哪些模块|参数量|规模|上下文长度|多少层|多大|overview|parameter count/i;
+const stop=/^(?:语言|言模|大语|flash|pro|deepseek|kimi|qwen|glm|step|stepfun|mimo|minimax|next|the|at|on|is|this|what|why|how|are|in|for|can|and|compare|with|their|them|which|vs|model|models|does|use|all|about|不同|对比|比较|如何|差别|什么|区别|请问|效果|一下|为什么|哪些|模型|介绍|其他|这个|这些|还有|那个|解释|怎样|有没|没有|多少|常见|能否|原因|方式|原理|设计|讲讲|相关|实现|资料|公开|举例|真的|怎么|是否|需要|详细|现在|简要|目前|最新|知道|一下|注意|里面|一样|问题|几个|什么是|为什么是)$/;
 function terms(q){
-  return distinct(q.toLowerCase().match(/[a-z][a-z0-9]{1,14}|[一-龥]{2,}/g)||[])
-    .filter(x=>!['和','对比','比较','不同','the','and','vs','with'].includes(x));
+  const words=[];
+  for(const part of q.toLowerCase().match(/[a-z][a-z0-9_.-]*|[\u3400-\u9fff]{2,}/g)||[]){
+    if(part.length<2||stop.test(part)||/^[a-z]+\d/.test(part))continue;
+    if(/^[a-z]/.test(part)){words.push(part);continue}
+    if(part.length<=6)words.push(part);
+    for(let i=0;i<part.length-1;i++)words.push(part.slice(i,i+2));
+  }
+  return distinct(words).filter(w=>!stop.test(w)).sort((a,b)=>b.length-a.length).slice(0,24);
 }
-function evidence(m,loc,q,focus,number){
-  const pattern=roles.find(([name])=>name===focus)?.[1],results=[];
-  const user=key(q),tokens=terms(q);
-  const here=m.id===loc.id;
-  const same=here&&number===undefined&&loc.slot?layerNumber(loc.slot):undefined;
+const shortList=(xs,n=500)=>clean(Array.isArray(xs)?xs.flat().join(' '):xs,n);
+function scan(m,number){
+  const entries=[];
   for(const [view,label] of Object.entries(m.views)){
     const layered=m.layerViews.includes(view);
-    const indices=examples(m,view,number);
-    if(same!==undefined&&view===loc.view)indices.unshift(...examples(m,view,same));
-    for(const i of distinct(indices)){
+    if(number!==undefined&&!layered)continue;
+    for(const i of examples(m,view,number)){
       const cat=m.catalog(i,0,0,view);
-      const graph=m.makeGraph(view,i,false);
-      for(const {id,sub} of graph.nodes){
+      for(const {id,sub} of m.makeGraph(view,i,false).nodes){
         const d=id&&cat[id];if(!d)continue;
         const name=clean(d.title),en=clean(d.en),path=clean(label);
-        const title=name+' '+en;
-        const match=pattern?.test(title),inView=pattern?.test(path);
-        const exact=[name,en].some(t=>key(t).length>=2&&user.includes(key(t)));
-        const mentionsView=key(path).length>=2&&user.includes(key(path));
-        const direct=focus==='架构总览'&&view==='overview';
-        const related=match||inView||exact||mentionsView||direct;
-        if(!related)continue;
-        const hits=tokens.filter(t=>(title+' '+sub+' '+(layered?m.layers[i]?.mode:'')).toLowerCase().includes(t));
-        let score=(exact?45:0)+(mentionsView?16:0)+(match?18:0)+(inView?8:0)+(direct?8:0)+Math.min(hits.length,3)*4;
-        if(m.startNode[view]===id)score+=3;
-        if(focus==='混合专家'&&view==='moe'&&/路由|共享|router|专家选择|潜空间降维/i.test(title))score+=12;
-        if(focus==='混合专家'&&/router|路由打分|专家选择|选择专家/i.test(title))score+=10;
-        if(focus==='注意力'&&view==='layer'&&match&&!/归一化|残差|写回|混合$/.test(name))score+=16;
-        if(focus==='注意力'&&/归一化|残差|写回|前混合|后混合|视觉/.test(name+path))score-=15;
-        if(focus==='稀疏索引'&&/索引|选位|选块/.test(name))score+=9;
-        if(layered&&number!==undefined)score+=12;
-        if(here&&view===loc.view&&name===loc.topic&&(!layered||loc.slot===m.label(i)))score+=6;
-        if(name===focus||name===loc.topic&&roleOf(loc.topic)===focus)score+=5;
-        if(d.open&&match)score+=3;
-        const layer=layered?clean(m.label(i),32):undefined;
-        const item={view:path,layer,module:name,description:clean(d.desc,165),parameters:pairs(d.rows,6)};
-        if(/公式|推导|计算式|formula/i.test(q)||loc.section==='公式')item.equation=clean(d.eqs?.[0]?.[0],260);
-        if(/维度|形状|输入|输出|shape|张量|权重|I\/O/i.test(q)||loc.section?.startsWith('I/O')){
-          item.inputs=pairs(d.ins,3);item.outputs=pairs(d.outs,3);
-          item.dimensions=Object.fromEntries(distinct([...d.ins,...d.outs].flatMap(r=>r[1].split(' '))).filter(s=>m.symbols[s]).slice(0,8).map(s=>[s,clean(m.symbols[s][0],18)]));
-          if(/权重|weight/i.test(q))item.weights=d.w.slice(0,2).map(w=>[clean(w.key,110),w.dtype,w.shape]);
-        }
-        results.push({item,score,identity:name});
+        const heading=(name+' '+en).toLowerCase();
+        const text=[sub,clean(d.desc,480),clean(d.note),shortList(d.rows),shortList(d.ins),shortList(d.outs),
+          layerInfo(m,i,layered),shortList(d.eqs),shortList(d.w?.map(w=>w.key)),clean(d.snips?.[0]?.code,520)].join(' ').toLowerCase();
+        entries.push({view,path,id,i,name,en,heading,text,layered,open:!!d.open});
       }
     }
   }
-  const ranked=results.sort((a,b)=>b.score-a.score);
-  const used=new Set(),out=[];
-  for(const row of ranked){
-    if(used.has(row.identity))continue;
-    used.add(row.identity);out.push(row.item);
-    if(out.length===5)break;
-  }
-  return out;
+  return entries;
+}
+function layerInfo(m,i,enabled){
+  const l=enabled&&m.layers[i];
+  return l?[l.mode,l.note,shortList(l.detail,120)].join(' '):'';
 }
 
-function material(m,loc,q,focus,number){
-  const modes={};
-  for(const l of m.layers){const mode=clean(l.mode,32);modes[mode]=(modes[mode]||0)+1}
-  const data={model:clean(m.name,66),focus,summary:clean(m.summary),metrics:pairs(m.metrics,6),
-    modes:Object.entries(modes).slice(0,9),facts:pairs(m.facts,8)};
-  let modules=[];
-  try{modules=evidence(m,loc,q,focus,number)}
-  catch{data.note='本次未能读取模块，只有模型概览。'}
-  if(number!==undefined&&!modules.some(n=>n.layer)){
-    data.note='图谱未收录指定层的对应模块。';
+// Retrieve a literal configuration property or weight without copying a whole
+// configuration, tensor index, source file or another model's private state.
+function literalFacts(m,q){
+  const facts=[];
+  for(const field of distinct(q.match(/[a-zA-Z][\w.]*[_.][\w.]+/g)||[]).slice(0,8)){
+    if(/\.(weight|bias|scale|weight_scale_inv)$/.test(field)){
+      try{
+        const meta=m.weights?.meta?.(field);
+        if(Array.isArray(meta)&&m.weights.shard(field))facts.push([clean(field,120),clean(JSON.stringify(meta),130)]);
+      }catch{/* This key is absent. */}
+    }else if(/^[a-z][a-z0-9_]+$/i.test(field)){
+      for(const [prefix,obj] of [['',m.config],['text_config.',m.config?.text_config],['vision_config.',m.config?.vision_config]]){
+        const value=obj?.[field];
+        if(Object.hasOwn(obj||{},field)&&['number','string','boolean'].includes(typeof value))facts.push([prefix+clean(field,65),clean(value,100)]);
+      }
+    }
   }
-  if(!modules.length&&!data.note)data.note='图谱中未匹配到此模块。资料缺失不能证明模型没有该模块。';
-  return {...data,modules};
+  return facts.slice(0,5);
 }
-
-// Keep every requested model in the budget, cutting secondary detail first.
+function rank(m,rows,loc,q,focus,number){
+  const pattern=roles.find(([name])=>name===focus)?.[1],tokens=terms(q).map(word=>({
+    word,test:/^[a-z]/.test(word)?new RegExp('(?:^|[^a-z0-9])'+word.replaceAll('.','\\.')+'(?=$|[^a-z0-9])') :null
+  })),query=key(q);
+  const mechanisms=distinct(q.toLowerCase().match(namedMechanism)||[]);
+  const results=[];
+  for(const row of rows){
+    const {heading,text,path,name,en,view,i,id,open}=row;
+    const mechanism=mechanisms.some(term=>(heading+' '+path+' '+text).toLowerCase().includes(term));
+    const match=pattern?.test(heading),inView=pattern?.test(path);
+    const exact=[name,en].some(t=>key(t).length>=2&&query.includes(key(t)));
+    const mentionsView=key(path).length>=2&&query.includes(key(path));
+    const direct=focus==='架构总览'&&view==='overview';
+    let score=(exact?55:0)+(mentionsView?16:0)+(match?22:0)+(inView?8:0)+(direct?12:0);
+    let hit=0;
+    for(const {word:term,test} of tokens){
+      if(test?test.test(heading):heading.includes(term))hit+=term.length>2?20:12;
+      else if(test?test.test(text):text.includes(term))hit+=term.length>2||/^(kv|复用|共享|重用|压缩)$/.test(term)?8:2;
+    }
+    if(mechanism)score+=32;
+    if(!score&&hit<7&&number===undefined)continue;
+    if(mechanisms.length&&!mechanism&&!exact&&!mentionsView&&!mechanisms.some(t=>String(m.summary).toLowerCase().includes(t)))continue;
+    if(focus==='线性注意力'&&!match&&!inView&&!mechanism&&!/线性注意力|\bkda\b|\bgdn\b/i.test(text))continue;
+    if(['混合专家','专家路由','路由专家','共享专家'].includes(focus)&&!match&&!inView&&!exact&&!mentionsView)continue;
+    if(focus==='线性注意力'&&view==='layer'&&/线性注意力/.test(name))score+=25;
+    score+=Math.min(50,hit);
+    if(m.startNode[view]===id)score+=3;
+    if(focus==='混合专家'&&view==='moe'&&/路由|共享|router|专家选择|潜空间降维/i.test(heading))score+=12;
+    if(focus==='混合专家'&&/router|路由打分|专家选择|选择专家/i.test(heading))score+=10;
+    if(focus==='注意力'&&view==='layer'&&match&&!/归一化|残差|写回|混合$/.test(name))score+=20;
+    if(focus==='注意力'&&/归一化|残差|写回|前混合|后混合|视觉/.test(name+path))score-=15;
+    if(focus==='稀疏索引'&&/索引|选位|选块/.test(name))score+=9;
+    if(/复用|共享|重用|reuse|sharing/i.test(q)){
+      if(/复用|重用|reuse|共用|共享.{0,5}(?:KV|索引)/i.test(heading+' '+text))score+=16;
+      if(/复用|重用|reuse|共用/i.test(heading))score+=30;
+    }
+    if(number!==undefined&&view==='layer')score+=5;
+    if(m.id===loc.id&&view===loc.view&&name===loc.topic&&(!row.layered||loc.slot===m.label(i)))score+=5;
+    if(name===focus)score+=5;
+    if(open&&match)score+=3;
+    results.push({row,score});
+  }
+  const ranked=results.sort((a,b)=>b.score-a.score),used=new Set(),best=[];
+  for(const {row,score} of ranked){
+    if(used.has(row.name))continue;
+    if(score<Math.max(7,best[0]?.score*.32||0))break;
+    used.add(row.name);best.push({row,score});
+    if(best.length===5)break;
+  }
+  return best;
+}
+function excerpt(m,row,q,section){
+  const {name,path,layered,i,view,id}=row;
+  const d=m.catalog(i,0,0,view)[id];
+  const layer=layered?clean(m.label(i),32):undefined;
+  const item={view:path,layer,mode:layered?clean(m.layers[i].mode,36):undefined,module:name,description:clean(d.desc,220),parameters:pairs(d.rows,6)};
+  if(/公式|推导|计算式|formula/i.test(q)||section==='公式')item.equation=clean(d.eqs?.[0]?.[0],260);
+  if(/维度|形状|输入|输出|shape|张量|权重|I\/O|weight/i.test(q)||section?.startsWith('I/O')){
+    item.inputs=pairs(d.ins,3);item.outputs=pairs(d.outs,3);
+    item.dimensions=Object.fromEntries(distinct([...d.ins,...d.outs].flatMap(r=>r[1].split(' '))).filter(s=>m.symbols[s]).slice(0,8).map(s=>[s,clean(m.symbols[s][0],18)]));
+    if(/权重|weight/i.test(q))item.weights=d.w.slice(0,2).map(w=>[clean(w.key,110),w.dtype,w.shape]);
+  }
+  if(/实现|代码|源码|code\b|\.py\b/i.test(q)&&d.snips?.[0]?.code)item.implementation=String(d.snips[0].code).slice(0,440);
+  return item;
+}
+function reference(m,row){
+  const view=row?.view||'overview',op=row?.id||m.startNode[view];
+  const params=new URLSearchParams({model:m.id,view,op});
+  if(row?.layered)params.set(m.stepNumbers?'step':'layer',row.i+(m.stepNumbers?1:0));
+  const title=[m.name,row?.layered&&m.label(row.i),row?.name||m.views[view]].filter(Boolean).join(' · ');
+  return {title,route:String(params)};
+}
+// Fit a fair share of the budget for every requested model. Wide searches
+// retain the best excerpt or an explicit gap per model before adding detail.
 function fit(data,budget){
   const docs=data.models;
   const fits=()=>size(data)<=budget;
   if(!fits())for(const doc of docs)delete doc.facts;
+  if(!fits())for(const doc of docs)delete doc.summary;
+  if(!fits()&&docs.length>4)for(const doc of docs)doc.modules.splice(1);
   while(!fits()&&docs.some(doc=>doc.modules.length>1)){
     const longest=docs.filter(doc=>doc.modules.length>1).sort((a,b)=>size(b)-size(a))[0];
     longest.modules.pop();
   }
   if(!fits())for(const doc of docs)delete doc.modes;
-  if(!fits())for(const doc of docs)for(const item of doc.modules){
-    delete item.weights;delete item.dimensions;delete item.inputs;delete item.outputs;
+  if(!fits())for(const doc of docs){
+    if(doc.focus!=='架构总览'&&doc.modules.length)delete doc.metrics;
+    for(const item of doc.modules){
+      item.description=clean(item.description,115);item.parameters=item.parameters.slice(0,3);
+      delete item.inputs;delete item.outputs;delete item.weights;delete item.dimensions;
+      if(item.implementation)item.implementation=clean(item.implementation,110);
+      if(item.equation)item.equation=clean(item.equation,120);
+    }
   }
   if(!fits())for(const doc of docs){
-    delete doc.metrics;
-    for(const item of doc.modules){
-      item.description=clean(item.description,90);item.parameters=item.parameters.slice(0,3);delete item.equation;
-    }
+    if(doc.metrics)doc.metrics=doc.metrics.slice(0,4);
+    for(const item of doc.modules){delete item.implementation;delete item.equation;delete item.parameters;item.description=clean(item.description,70)}
   }
+  while(!fits()&&docs.length){docs.pop();data.partial=true}
   return data;
 }
-
-export function createComparison(list){
-  const byId=new Map(list.map(m=>[m.id,m])),table=aliases(list);
-  const label=id=>byId.get(id)?.name;
-  const readable=(ids,current)=>ids.filter(id=>byId.has(id)&&id!==current);
-  const options=current=>list.filter(m=>m.id!==current).map(m=>({id:m.id,name:m.name,custom:!!m.fromData}));
-  const directory=(loc,q)=>inventory.test(q)?list.filter(m=>!m.fromData||m.id===loc.id).map(m=>clean(m.name,66)):undefined;
-  function resolve(loc,question,chosen=[],previous,previousModel){
-    if(list.length<2)return {};
-    const pinned=readable(chosen,loc.id),found=mentions(question,table);
+export function createRetriever(list){
+  const byId=new Map(list.map(m=>[m.id,m])),table=aliases(list),index=new Map();
+  function search(loc,question,previous,previousModel,quote=''){
+    const allowed=m=>!m.fromData||m.id===loc.id;
+    const visible=list.filter(allowed);
+    const found=mentions(question,table);
+    const explicit=distinct([...found.ids,...found.unclear.flat()]);
     const compare=comparing.test(question);
-    const last=previous?.state==='done'&&previous.comparison;
-    const followUp=last&&!inventory.test(question)&&(follow.test(question)||compare)&&!found.ids.length&&!/只(?:看|讲|说|解释)|不(?:需要|用|再)?对比/.test(question);
-    const prior=followUp?last.focus:undefined;
-    let ids=distinct([...pinned,...found.ids]);
-    const ambiguous=found.unclear.find(group=>!ids.some(id=>group.includes(id))&&!(pinned.length&&group.includes(loc.id)));
-    if((compare||ids.length)&&ambiguous){
-      return {issue:'请选定具体型号再发送。',candidates:ambiguous};
+    const global=across.test(question)||inventory.test(question)||
+      !!(roleOf(question)&&/所有|全部|哪些|哪几|哪款|有哪些/.test(question));
+    const last=previous?.state==='done'&&(previous.retrieval||previous.comparison);
+    const followUp=last&&!explicit.length&&!global&&!quote&&!pointing.test(question)&&
+      (follow.test(question)||/^(?:还有|再看|再说|那|它们|二者|两者)/.test(question))&&!/只(?:看|讲|说|解释)|不(?:需要|用|再)?对比/.test(question);
+    const changeModel=explicit.length&&last&&/^(?:换成|那|再看)|呢[?？。]*$/.test(question);
+    const prior=followUp||changeModel?last.focus:undefined;
+    let ids=explicit.filter(id=>allowed(byId.get(id)));
+    const excluded=ids.length!==explicit.length;
+    const back=previousModel&&byId.has(previousModel)&&allowed(byId.get(previousModel))&&/(上一个|上个|刚才的?|之前的?)模型/.test(question);
+    if(back)ids=distinct([...ids,previousModel]);
+    if(!ids.length&&followUp&&Array.isArray(last.ids))ids=last.ids.filter(id=>byId.has(id)&&allowed(byId.get(id)));
+    const q=question+' '+quote;
+    const requested=layerNumbers(question),number=requested[0];
+    const methods=distinct(question.toLowerCase().match(namedMechanism)||[]).slice(0,4);
+    const internal=requested.length>1||methods.length>1;
+    const local=!!quote||pointing.test(question)||!ids.length&&!global&&!followUp&&(
+      number!==undefined||/^(?:为什么[呢？?]*$|怎么理解[呢？?]*$|它(?:是什么|有什么用|怎么|为什么)|怎么做的|举个例子|举例说明|解释一下[？?]*$|详细讲讲[？?]*$|输入和输出的维度怎么变|再深入一点|继续讲解|这样做)/.test(question)||
+      /上面|下一个|本页|从哪开始|公式里|学什么|走一遍|看不懂|推荐问题/.test(question)||
+      loc.topic?.length>=2&&question.includes('「'+loc.topic+'」'));
+    const implicitPeer=/^(?:比较|对比|跟|与|和|相比)|相比|比起来|[与和跟].*(?:区别|不同|差异)|^compare/i.test(question);
+    const includeHere=local||!!(compare&&implicitPeer&&!internal&&!followUp&&!global&&
+      (ids.length===1||found.unclear.length===1&&!found.ids.length));
+    if(includeHere&&(!global||ids.length))ids=distinct([loc.id,...ids]);
+    if(ids.length&&/其他模型|其它模型|其他架构|别的模型|other models/i.test(question)){
+      ids=distinct([...ids,...visible.map(m=>m.id)]);
     }
-    if(!ids.length&&previousModel&&byId.has(previousModel)&&/(上一个|上个|刚才的?|之前的?)模型/.test(question))ids=[previousModel];
-    if(!ids.length&&followUp&&Array.isArray(last.ids))ids=last.ids.filter(id=>byId.has(id));
-    if(!ids.length||ids.length===1&&ids[0]===loc.id){
-      if(inventory.test(question))return {};
-      if(/其他模型|其它模型|别的模型|其他架构|别的架构|另一个模型|对比模型|不同模型|other models/i.test(question))
-        return {issue:'选择想和当前图谱对比的型号。'};
-      return {};
-    }
-    if(pinned.length||ids.length===1)ids=distinct([loc.id,...ids]);
-    if(ids.length>3)return {issue:'一次最多对比 3 款模型，请缩小范围后发送。'};
-    if(ids.some(id=>id!==loc.id&&byId.get(id)?.fromData&&!pinned.includes(id)))
-      return {issue:'如需发送自定义模型的结构摘要，请在此处明确选择该型号。'};
-    const outside=!ids.includes(loc.id)&&!roleOf(question)&&!prior&&!/这里|当前|这个|该模块|此处|这一层/.test(question);
-    const focus=outside?'架构总览':scopeOf(loc,question,prior);
-    // "Compare Kimi's KDA with Step 5's SWA" names two different module types.
-    // A single trailing topic like "A 和 B 的注意力" applies to both.
+    const broad=!ids.length&&!excluded;
+    let focus=roleOf(q)||(overview.test(q)?'架构总览':prior);
+    if(!focus&&includeHere)focus=scopeOf(loc,q,prior);
+    if(!focus&&(!broad||global))focus='架构总览';
     const parts=ids.map(id=>found.clauses.get(id)||'');
     const topics=parts.map(roleOf),numbers=parts.map(layerNumber);
-    const plan={ids,focus};
-    if(topics.filter(Boolean).length>=2)plan.topics=topics;
-    else if(followUp&&!roleOf(question)&&Array.isArray(last.topics)&&last.ids?.join()===ids.join())plan.topics=last.topics;
-    if(numbers.filter(Boolean).length>=2)plan.numbers=numbers;
-    else if(followUp&&!layerNumber(question)&&Array.isArray(last.numbers)&&last.ids?.join()===ids.join())plan.numbers=last.numbers;
-    return plan;
+    const same=followUp&&Array.isArray(last.ids)&&last.ids.join()===ids.join();
+    const perTopic=topics.filter(Boolean).length>=2?topics:same&&!roleOf(q)&&Array.isArray(last.topics)?last.topics:undefined;
+    const perLayer=numbers.some(Boolean)&&numbers.filter(Boolean).length>=2?numbers:
+      same&&!number&&Array.isArray(last.numbers)?last.numbers:undefined;
+    const layers=ids.length===1&&requested.length>1?requested:
+      same&&!number&&Array.isArray(last.layers)?last.layers.filter(l=>/^\d{1,3}$/.test(l)).slice(0,6):undefined;
+    const selected=broad?visible:ids.map(id=>byId.get(id)).filter(Boolean);
+    const ranked=selected.map((m,k)=>{
+      const topic=perTopic?.[k]||focus;
+      const layer=perLayer?perLayer[k]:number;
+      const literals=literalFacts(m,q);
+      let matches=[],failed=false;
+      try{
+        if(layer===undefined&&!index.has(m.id))index.set(m.id,scan(m));
+        const rows=n=>n===undefined?index.get(m.id):scan(m,n);
+        if(layers){
+          matches=layers.flatMap(n=>rank(m,rows(n),loc,q,topic,n).slice(0,1));
+        }else if(methods.length>1&&!perTopic){
+          const candidates=rows(layer);
+          matches=methods.flatMap(term=>rank(m,candidates,loc,term,roleOf(term),layer).slice(0,1));
+        }else matches=rank(m,rows(layer),loc,q,topic,layer);
+      }catch{failed=true}
+      const score=(matches[0]?.score||0)+(literals.length?100:0);
+      return {m,topic,layer,matches,score,literals,failed};
+    });
+    let picked=ranked;
+    if(broad){
+      picked=ranked.sort((a,b)=>b.score-a.score);
+      if(!global)picked=picked.filter(r=>r.score>=Math.max(focus?10:16,ranked[0]?.score*.48)).slice(0,5);
+    }
+    const state={ids:picked.map(r=>r.m.id),focus,topics:perTopic,layers,
+      numbers:perLayer||(number!==undefined?picked.map(()=>number):undefined)};
+    const refs=[];
+    function collect(budget){
+      const data={focus:perTopic?distinct(perTopic.filter(Boolean)).join(' / '):methods.length>1?methods.join(' / '):focus,
+        scope:!picked.length?'开放问题，未找到直接相关的图谱资料':broad&&!global?'全站检索的相关示例，非完整清单':
+          broad?'全部公开图谱，按相关性排序':'按问题指定的型号检索',
+        models:picked.map(({m,topic,layer,matches,literals,failed})=>{
+          const modes={};
+          for(const l of m.layers){const mode=clean(l.mode,32);modes[mode]=(modes[mode]||0)+1}
+          const doc={model:clean(m.name,66),focus:topic,summary:clean(m.summary),metrics:pairs(m.metrics,6),
+            modes:Object.entries(modes).slice(0,9),facts:pairs(m.facts,8)};
+          if(literals.length)doc.exact=literals;
+          const count=layers?.length||(picked.length>5?1:picked.length>2?3:5);
+          doc.modules=matches.slice(0,count).map(({row})=>excerpt(m,row,q,includeHere?loc.section:''));
+          if(failed)doc.note='只能读取概览。';
+          else if(!doc.modules.length&&!literals.length)doc.note=layer!==undefined?'未匹配到指定层。':'未匹配到对应模块。';
+          return doc;
+        })};
+      if(excluded)data.note='其他页面的自定义图谱未参与检索。';
+      fit(data,budget);
+      refs.length=0;
+      for(const [k,doc] of data.models.entries()){
+        const {m,matches}=picked[k];
+        if(doc.modules.length||doc.exact||doc.focus==='架构总览')refs.push(reference(m,doc.modules.length?matches[0].row:null));
+      }
+      if(data.models.length<=3)for(const [k,doc] of data.models.entries()){
+        const {m,matches}=picked[k];
+        for(const {row} of matches.slice(1,Math.min(layers?.length||3,doc.modules.length)))refs.push(reference(m,row));
+      }
+      return data;
+    }
+    return {includeHere,state,refs,collect};
   }
-  function collect(plan,loc,question,budget){
-    if(!plan?.ids)return;
-    const number=layerNumber(question);
-    const data={
-      focus:plan.topics?distinct(plan.topics.filter(Boolean)).join(' / '):plan.focus,
-      scope:'本轮对比对象仅为下列模型。每项摘自对应图谱，层号分属各自模型。当前页面只用于理解指代，资料不足处标明未知。',
-      models:plan.ids.map((id,i)=>material(byId.get(id),loc,question,plan.topics?.[i]||plan.focus,
-        plan.numbers?plan.numbers[i]:number))
-    };
-    return fit(data,budget);
-  }
-  return {label,options,resolve,collect,directory};
+  return {search};
 }

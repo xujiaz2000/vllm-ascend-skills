@@ -45,17 +45,18 @@ export function mark(loc,book){
   book.known=book.known.filter(x=>x.picked!==loc.picked);
   if(!was)book.known.unshift(locationOf(loc));
 }
-export function requestFor(loc,book,question,deep,highlight,compare){
+export function requestFor(loc,book,question,deep,highlight,search){
   const progress={
     viewed:book.seen.length,viewCount:loc.total,
     recent:book.seen.slice(0,5).map(v=>v.page+' / '+v.title),
     marked:book.known.length,understoodHere:book.known.some(v=>v.picked===loc.picked),
     understoodTopics:book.known.slice(0,6).map(v=>v.title)
   };
-  const context={...loc.details,progress,selection:highlight||undefined};
+  const context=!search||search.includeHere?
+    {...loc.details,progress,selection:highlight||undefined}:{model:'全站图谱'};
   // Leave room for evidence from each named model inside the existing 7,200-character limit.
   const size=()=>JSON.stringify(context).length;
-  const target=compare?2600:6900;
+  const target=search?(search.state.ids.length<=1?4100:2100):6900;
   for(const key of ['visibleModules','weights','modelFacts','dimensions','implementation','note','parameters']){
     if(size()<=target)break;
     delete context[key];
@@ -67,14 +68,14 @@ export function requestFor(loc,book,question,deep,highlight,compare){
       delete context[key];
     }
   }
-  if(compare){
-    context.comparison=compare(7060-size());
-    if(size()>7160)throw new RangeError('comparison');
+  if(search){
+    context.retrieval=search.collect(7060-size());
+    if(size()>7160)throw new RangeError('retrieval');
   }
   const history=book.history.filter(t=>t.a&&t.state==='done').slice(-4)
     .map(t=>{
-      const ids=t.comparison?.ids;
-      const group=Array.isArray(ids)?' · 对比 '+ids.slice(0,3).join(' / '):'';
+      const ids=t.retrieval?.ids||t.comparison?.ids;
+      const group=Array.isArray(ids)&&ids.length&&ids.length<=4?' · 相关型号 '+ids.join(' / '):'';
       return {q:'['+t.loc.title+' · '+t.loc.section+group+'] '+t.q.slice(0,340),a:t.a.slice(0,1000)};
     });
   return {question,deep,history,context};

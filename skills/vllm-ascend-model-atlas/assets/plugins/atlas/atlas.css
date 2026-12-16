@@ -17,14 +17,14 @@
 .at-sub{font-size:.8rem;color:var(--muted);margin-right:auto}
 .at-icon{height:30px;width:30px;border-radius:7px;color:var(--muted)}
 .at-head .at-icon:last-child{margin-left:-5px;margin-right:-6px}
-.at-icon:hover,.at-drawer>button:hover,.at-tools [data-at=deep]:hover{background:var(--hover)}
+.at-icon:hover,.at-drawer>button:hover,.at-tools [data-at=web]:hover,.at-tools [data-at=deep]:hover{background:var(--hover)}
 .at-topic{background:linear-gradient(108deg,var(--surface),var(--side));padding:13px var(--pad);border-bottom:1px solid var(--line);flex-shrink:0}
 .at-path,.at-node strong,.at-quote span,.at-return{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .at-path,.at-progress,.at-return,.at-feedback,.at-size,.at-quote,.at-author small,.at-question small{font-size:.76rem;color:var(--muted)}
 .at-path{line-height:1.4}
 .at-node{justify-content:space-between;margin:5px 0}
 .at-node strong{font-size:1rem;color:var(--fg)}
-.at-node button,.at-tools [data-at=deep]{gap:4px;padding:4px 8px;border-radius:7px;font-size:.78rem;color:var(--muted);font-weight:510}
+.at-node button,.at-tools [data-at=web],.at-tools [data-at=deep]{gap:4px;padding:4px 8px;border-radius:7px;font-size:.78rem;color:var(--muted);font-weight:510}
 .at-node button{border:1px solid var(--line);background:var(--surface)}
 .at-node button[aria-pressed=true]{color:var(--mint);border-color:currentColor}
 .at-progress{width:100%;justify-content:flex-start;gap:10px}
@@ -83,23 +83,17 @@
 .at-quote{padding-left:8px;background:var(--tint);border-radius:7px;margin-bottom:5px}
 .at-quote span{flex:1}
 .at-tools{justify-content:space-between}
-.at-tools [data-at=compare]{gap:4px;padding:4px 7px;border-radius:7px;font-size:.78rem;color:var(--muted);font-weight:510}
-.at-tools [data-at=compare]:hover,.at-options button:hover:not(:disabled){background:var(--hover)}
-.at-tools [data-at=compare][aria-pressed=true],.at-options button[aria-pressed=true]{background:var(--tint);color:var(--accent)}
-.at-pinned,.at-reference{display:flex;align-items:center;gap:6px;color:var(--accent);font-size:.76rem}
-.at-pinned{background:var(--tint);border-radius:7px;margin-bottom:5px;padding-left:9px}
-.at-pinned [data-at=compare-list]{display:block;flex:1;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.at-pinned .at-icon,.at-reference svg{flex-shrink:0}
-.at-reference{align-items:flex-start;margin:2px 0 6px;overflow-wrap:anywhere}
-.at-reference svg{margin-top:3px}
-.at-options{display:grid;gap:6px}
-.at-options button{justify-content:space-between;gap:6px;text-align:left;font-size:.84rem;border:1px solid var(--line);border-radius:9px;min-height:42px;padding:8px 12px}
-.at-options button[aria-pressed=true]{border-color:var(--rim)}
-.at-done{color:var(--accent);background:var(--tint);border-radius:8px;padding:5px 9px;font-weight:620;font-size:.8rem}
-.at-tools [data-at=compare],.at-tools [data-at=deep],.at-tools .at-icon{flex-shrink:0}
-.at-tools .at-size{font-size:.7rem;min-width:0}
+.at-sources{display:grid;gap:5px;color:var(--muted);font-size:.76rem;line-height:1.55;margin-top:9px}
+.at-sources:empty{display:none}
+.at-sources details{min-width:0;border:1px solid var(--line);border-radius:8px}
+.at-sources summary{cursor:pointer;font-weight:560;padding:6px 9px;color:var(--accent)}
+.at-sources summary:hover,.at-sources a:hover{background:var(--hover)}
+.at-sources a{display:block;overflow-wrap:anywhere;text-decoration:none;color:inherit;border-top:1px solid var(--line);padding:7px 10px}
+.at-sources small{display:block;color:var(--accent);font-size:.7rem;overflow-wrap:anywhere}
+.at-tools [data-at=web],.at-tools [data-at=deep],.at-tools .at-icon{flex-shrink:0}
+.at-tools .at-size{font-size:.7rem;min-width:0;overflow:hidden}
 .at-size{margin-left:auto}
-.at-tools [data-at=deep][aria-pressed=true]{background:var(--tint);color:var(--accent)}
+.at-tools [data-at=web][aria-pressed=true],.at-tools [data-at=deep][aria-pressed=true]{background:var(--tint);color:var(--accent)}
 .at-send{min-width:33px;height:33px}
 .at-section{justify-content:space-between;position:sticky;top:0;background:var(--side);padding:14px 0 9px}
 #at-assistant .at-drawer h4{font-size:.78rem;margin:12px 0 7px;color:var(--muted)}
@@ -140,7 +134,7 @@
 }
 @media (max-width:422px){
  .at-tools{gap:3px}
- .at-tools [data-at=compare],.at-tools [data-at=deep]{padding-inline:4px}
+ .at-tools [data-at=web],.at-tools [data-at=deep]{padding-inline:4px}
  #mast:has(.at-launch) .brand{font-size:clamp(.87rem,4vw,1.04rem);gap:4px;padding-right:0}
  #mast:has(.at-launch) .brand img{width:25px;height:25px}
 }
