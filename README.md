@@ -94,6 +94,6 @@ $vllm-ascend-opt-viz 将刚刚的性能优化方案和实验结果，整理成ht
 $vllm-ascend-model-atlas 将DeepSeek-V4.1-Flash模型结构可视化呈现
 ```
 
-默认生成一个离线 HTML，首屏打开指定型号。内置 DeepSeek、Qwen、Kimi、GLM、MiMo、MiniMax 六个系列共 12 款模型。点击左上角名称或按 `M` 选择系列，悬停或点选展开按发布时间排序的型号。单击节点查看张量、权重、公式与实现，双击展开模块。也可直接[浏览线上图谱](https://xujiaz2000.github.io/model-atlas/)。
+默认生成一个离线 HTML，首屏打开指定型号。内置 DeepSeek、Qwen、Kimi、GLM、MiMo、MiniMax、StepFun 七个系列共 13 款模型。点击左上角名称或按 `M` 选择系列，悬停或点选展开按发布时间排序的型号。单击节点查看张量、权重、公式与实现，双击展开模块。也可直接[浏览线上图谱](https://xujiaz2000.github.io/model-atlas/)。
 
 生成器只需 Python 3.9+ 标准库，无需模型服务或 NPU。可按[接入说明](skills/vllm-ascend-model-atlas/references/extend.md)追加新型号。需要建站时可导出独立静态目录，按需接入[可移除的 Atlas 学习助手](skills/vllm-ascend-model-atlas/references/assistant.md)。助手默认关闭，密钥只在自行配置的服务端保存。

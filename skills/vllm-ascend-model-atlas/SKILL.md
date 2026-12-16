@@ -33,6 +33,7 @@ python "<skill>/scripts/render.py" --model DeepSeek-V4.1-Flash -o "DeepSeek-V4.1
 | GLM | GLM-5.4、GLM-5.3-Flash、GLM-5.3 | 5.4 的 78 个物理层展开为 106 步，缺少完整权重索引。5.3 与 5.3-Flash 有各自的配置和索引。 |
 | MiMo | MiMo-V2.6-Flash、MiMo-V2.6-Pro | 分片映射采用首发 RL 版本，区分主干、多词预测与 DFlash 草稿网络。 |
 | MiniMax | MiniMax-M3.1-Flash | 可追踪稀疏选块、专家路由及 DSpark。 |
+| StepFun | Step 5 | 支持 `step5`。正式版沿用 Preview 架构，参数与权重取自公开 Preview。L0–91 为主干，L92–94 为 MTP。L3 可追踪分组稀疏选块。 |
 
 按图谱内各模型的资料版本标注公开实现、参考后端、说明性伪代码和未披露参数。需要昇腾实现时核对目标 vLLM Ascend 版本的实际执行路径，避免把其他后端代码标成 NPU 实现。
 

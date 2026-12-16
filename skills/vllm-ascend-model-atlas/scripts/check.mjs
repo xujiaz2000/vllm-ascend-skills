@@ -210,6 +210,33 @@ for(const m of registry.values()){
     }
     if(!m.fromData&&m.id==='deepseek-v4.1-flash')assert.equal(bytes,vm.runInContext('deepseekCheckpoint.bytes',ctx));
     if(!m.fromData&&m.id==='minimax-m3.1-flash')assert.equal(keys.length,89729);
+    if(!m.fromData&&m.id==='step-5'){
+      // The Preview index names the full MTP shard. Only count indexed tensors.
+      assert.equal(keys.length,2704);
+      assert.equal(bytes,641367461632);
+      assert.equal(new Set(keys.map(k=>m.weights.shard(k))).size,26);
+      assert.equal(m.layers.length,92);
+      for(const [i,l] of m.layers.entries()){
+        assert.equal(l.sparse,i%4===3);
+        assert.equal(l.moe,i>=3&&i<=90);
+        assert.equal(l.prec,i>=3&&i<=87?'FP8':'BF16');
+      }
+      for(const i of [87,88]){
+        const slice=m.catalog(i,351,0,'expert').slice;
+        assert.equal(slice.w.filter(w=>w.key.endsWith('weight_scale_inv')).length,i===87?3:0);
+      }
+      // The generic graph checks cover the last visual layer. Visit the others too.
+      for(let v=0;v<m.visionCount;v++){
+        const cat=m.catalog(m.defaultLayer,0,v,'vit');
+        for(const {id} of m.makeGraph('vit').nodes)if(id){
+          for(const w of cat[id].w){
+            assert(w.key.includes('.resblocks.'+v+'.'));
+            bound.add(w.key);
+          }
+        }
+      }
+      for(const key of keys)assert(bound.has(key),'Missing Step 5 module binding for '+key);
+    }
   }
   if(!m.fromData&&m.id==='glm-5.4'){
     assert.equal(m.layers.length,106);assert.equal(m.layers.filter(l=>l.own).length,21);

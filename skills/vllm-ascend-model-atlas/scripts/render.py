@@ -28,6 +28,7 @@ BUILTINS = {
     "MiMo-V2.6-Flash": ("mimo", "mimo"),
     "MiMo-V2.6-Pro": ("mimo", "mimo"),
     "MiniMax-M3.1-Flash": ("minimax31", "minimax"),
+    "Step 5": ("step5", "stepfun"),
 }
 LICENSES = ["license-icons", "Inter/LICENSE", "Plex/LICENSE", "katex/LICENSE"]
 PLUGIN = ("atlas.js", "atlas.css", "panel.js", "client.js", "study.js", "format.js")
