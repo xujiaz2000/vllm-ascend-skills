@@ -87,11 +87,13 @@ async function supplement(index,loc,plan,more,request,search,signal){
     for(const card of doc.modules){
       const item=extra.sources.get(card.source);
       if(!item||search.refs.some(r=>r.route===item.ref.route))continue;
-      const source='S'+(search.refs.length+1);
+      const source='S'+(search.sources.size+1);
       const moreCard={...card,source};
       dest.modules.push(moreCard);
       if(lengthOf(request.context)>7140){dest.modules.pop();continue}
-      search.refs.push({...item.ref,id:source});
+      const ref={...item.ref,id:source};
+      search.refs.push(ref);
+      search.sources.set(source,{card:moreCard,ref,model:doc.id});
       break;
     }
   }

@@ -137,8 +137,8 @@ export function mount(host){
       const link=config?'<a href="'+esc(config)+'" target="_blank" rel="noopener noreferrer">'+esc(model.name)+' · 原始配置 ↗</a>':'';
       return ['<a href="#'+esc(String(p))+'" target="_blank" rel="noopener noreferrer">'+esc((ref.id?String(ref.id).slice(0,7)+' · ':'')+ref.title.slice(0,160))+'</a>'+link];
     });
-    const papers=(retriever.papersFor?.(t.retrieval?.papers)||[]).map(p=>
-      '<a href="'+esc(p.url)+'" target="_blank" rel="noopener noreferrer">'+esc(p.title)+
+    const papers=(retriever.papersFor?.(t.retrieval?.papers)||[]).map((p,i)=>
+      '<a href="'+esc(p.url)+'" target="_blank" rel="noopener noreferrer">'+esc([t.retrieval.paperSources?.[i],p.title].filter(Boolean).join(' · '))+
       '<small>'+esc(p.firstAuthor)+' · arXiv '+p.preprintYear+' ↗</small></a>');
     const proof=[];
     for(const item of (Array.isArray(t.review?.checks)?t.review.checks:[]).slice(0,6)){
@@ -156,7 +156,7 @@ export function mount(host){
     const state=t.web?.status;
     const hint=t.web&&!links.length?(t.state==='error'?'联网回答未完成':status[state]||status.empty):'';
     return (hint?'<span role="status">'+esc(hint)+'</span>':'')+
-      group('图谱收录 · 论文原文',papers)+group(state==='cited'?'已联网 · 引用网页':'已联网 · 检索结果',links)+group('摘录与计算',proof)+group('图谱依据',local);
+      group('图谱收录 · 论文原文',papers)+group(state==='cited'?'已联网 · 引用网页':'已联网 · 检索结果（未标注引用）',links)+group('摘录与计算',proof)+group('图谱依据',local);
   }
   function conversationItem(t){
     const row=document.createElement('article');

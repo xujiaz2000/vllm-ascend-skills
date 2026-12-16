@@ -117,6 +117,7 @@ function layersFor(m,view,requested){
   chosen.add(m.defaultLayer);
   return valid.filter(l=>chosen.has(l.id)).map(l=>l.id).slice(0,16);
 }
+const ports=rows=>(rows||[]).slice(0,8).map(([name,shape])=>[key(name),key(shape)].join('|')).filter(p=>!p.startsWith('|')&&!p.endsWith('|'));
 function graphDocs(m,requested=[]){
   const docs=[];
   const home=route(m,'overview',m.startNode.overview);
@@ -154,7 +155,7 @@ function graphDocs(m,requested=[]){
         const io=clean([textPairs(d.ins,4),textPairs(d.outs,4),d.w?.slice(0,4).map(w=>[w.key,w.dtype,w.shape].join(' ')).join(' ')].join(' '),330);
         const code=clean(d.snips?.[0]?.code,350);
         const extra=[mode,equation,io,code].join(' ');
-        docs.push({model:m.id,title,path,view,op:id,open:d.open,layer,mode,text,extra,equation,io,code,kind:'module',
+        docs.push({model:m.id,title,path,view,op:id,open:d.open,inputs:ports(d.ins),outputs:ports(d.outs),layer,mode,text,extra,equation,io,code,kind:'module',
           route:route(m,view,id,layered?i:undefined)});
       }
     }
@@ -164,7 +165,7 @@ function graphDocs(m,requested=[]){
 
 // Keep the user's own vocabulary as an independent retrieval path. An agent
 // expansion can be plausible yet point to a completely different subgraph.
-function anchors(q,m,find){
+function anchors(q,m,find,docs){
   const names=new Set(tokens([m.name,m.series,m.id].join(' ')));
   const terms=new Set(tokens(q).filter(t=>t.length>1&&!names.has(t)&&!/^\d/.test(t)));
   if(!terms.size)return [];
@@ -183,8 +184,18 @@ function anchors(q,m,find){
     const hit=neighbor.find(({doc})=>edge(doc)&&!exact.some(x=>x.title===doc.title||x.view===doc.view&&x.open&&x.open===doc.open));
     if(hit)related.push(hit.doc);
   }
+  // A producer can have a different name from the operation the user asked
+  // about. Join typed ports in the same view, then follow its detailed view.
+  const producer=(view,layer)=>docs.find(d=>d.view===view&&d!==seed&&(!layer||!d.layer||d.layer===layer)&&
+    d.outputs.some(p=>seed.inputs.includes(p)));
+  const upstream=seed.inputs.length&&producer(seed.view,seed.layer);
+  const flow=upstream?[upstream]:[];
+  if(upstream?.open){
+    const output=producer(upstream.open,upstream.layer);
+    if(output)flow.push(output);
+  }
   const next=neighbor.filter(r=>!exact.some(x=>x.title===r.doc.title)).map(r=>r.doc);
-  return diverse([],4,[...exact,...related,...next]);
+  return diverse([],4+flow.length,[...exact,...flow,...related,...next]);
 }
 function paperRecords(ids){
   if(!Array.isArray(ids))return [];
@@ -276,7 +287,7 @@ export function createRetriever(list){
         }
       }
     }
-    const primary=paperRecords([...referenceIds]);
+    const primary=paperRecords([...referenceIds]).map((paper,i)=>({...paper,source:'S'+(i+1)}));
     let lastYield=performance.now();
     for(const [m,target] of wanted){
       signal?.throwIfAborted();
@@ -303,7 +314,7 @@ export function createRetriever(list){
         if(hit)pinned.push(hit.doc);
       }
       const overview=docs.find(d=>d.kind==='overview');
-      const direct=anchors(q,m,find);
+      const direct=anchors(q,m,find,docs);
       if(direct.length)pinned.push(direct[0]);
       if(fields.includes('overview')&&overview)pinned.push(overview);
       if(ranked.length)pinned.push(ranked[0].doc);
@@ -313,7 +324,7 @@ export function createRetriever(list){
         const hit=find(clean(t,80),'')[0];
         if(hit&&hit.lexical>0)pinned.push(hit.doc);
       }
-      const rows=diverse(ranked,7,pinned,!!target.layers.length);
+      const rows=diverse(ranked,8,pinned,!!target.layers.length);
       if(!rows.length&&overview)rows.push(overview);
       const strength=ranked[0];
       groups.push({m,docs:rows,score:strength?Math.log1p(strength.lexical)+2*strength.semantic:0,missing:!strength});
@@ -324,10 +335,14 @@ export function createRetriever(list){
       const ranked=groups.sort((a,b)=>b.score-a.score);
       picked=ranked.filter(g=>g.score>0&&g.score>=ranked[0].score*.63).slice(0,5);
     }
-    const state={ids:picked.map(x=>x.m.id),focus:query,papers:[...referenceIds]};
+    const state={ids:picked.map(x=>x.m.id),focus:query,papers:primary.map(p=>p.id),paperSources:primary.map(p=>p.source)};
     const refs=[],sources=new Map();
     function collect(budget){
       refs.length=0;sources.clear();
+      for(const p of primary){
+        const card={source:p.source,title:p.title,text:[p.firstAuthor,p.preprintYear,p.id].join(' ')};
+        sources.set(p.source,{card});
+      }
       const data={scope:plan.scope,query,models:[],primaryPapers:primary.length?primary:undefined};
       const remaining=()=>budget-size(data);
       const handles=new Map();
@@ -339,10 +354,10 @@ export function createRetriever(list){
         data.models.push(entry);handles.set(m,entry);
       }
       // Round robin across targets. Absolute IDs are stable for the audit and citations.
-      for(let round=0;round<7;round++)for(const {m,docs} of picked){
+      for(let round=0;round<8;round++)for(const {m,docs} of picked){
         const entry=handles.get(m),doc=docs[round];
         if(!entry||!doc)continue;
-        const id='S'+(refs.length+1);
+        const id='S'+(sources.size+1);
         const limit=round===0?Math.floor((remaining()-25)/Math.max(1,handles.size-refs.length)):remaining()-25;
         const card={source:id,...summarize(doc,fields)};
         if(size(card)>limit-5){

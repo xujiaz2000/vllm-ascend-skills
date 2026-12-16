@@ -83,6 +83,7 @@ test('Original graph vocabulary and linked modules survive a misleading semantic
     const mod=r.models.find(d=>d.id===model).modules;
     assert(mod.some(d=>d.title===name));
     assert(mod.some(d=>d.text.includes('当前块')));
+    if(model===id)assert(mod.some(d=>d.title==='按 KV 组打分'));
   }
   const fresh={...list[0],id:'temporary',name:'新图谱',views:{overview:'总览',detail:'视图'},
     layerViews:[],makeGraph:v=>({nodes:[{id:v}]}),catalog:()=>({overview:{title:'粒子汇聚',open:'detail',desc:'收集微粒'},
@@ -99,6 +100,12 @@ test('Layers resolve independently, scopes are generic and bibliography entries 
   assert(missing.models[0].gap);assert.equal(missing.models[0].modules.length,0);
   const refs=await retrieve({scope:'general',papers:['Attention Is All You Need','FlashAttention']},'论文');
   assert.deepEqual(refs.primaryPapers.map(p=>p.firstAuthor),['Ashish Vaswani','Tri Dao']);
+  const [a,b]=refs.primaryPapers;
+  assert(a.source&&b.source&&a.source!==b.source);
+  const verified=verify({checks:[[a.source,a.firstAuthor],[b.source,String(b.preprintYear)],[b.source,a.firstAuthor]]},refs.selection.sources);
+  assert.equal(verified.checks.length,2);assert.equal(verified.rejected,1);
+  const combined=await retrieve(plan([id],'注意力',{papers:[a.id]}));
+  assert(!combined.selection.refs.some(ref=>ref.id===combined.primaryPapers[0].source));
   assert.deepEqual(retriever.papersFor(['javascript:alert(1)']),[]);
 });
 test('Generic numeric and quote checks reject fabricated or unsafe operands and sources',()=>{
