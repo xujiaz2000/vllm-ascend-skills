@@ -45,7 +45,7 @@ export function mark(loc,book){
   book.known=book.known.filter(x=>x.picked!==loc.picked);
   if(!was)book.known.unshift(locationOf(loc));
 }
-export function requestFor(loc,book,question,deep,highlight){
+export function requestFor(loc,book,question,deep,highlight,compare){
   const progress={
     viewed:book.seen.length,viewCount:loc.total,
     recent:book.seen.slice(0,5).map(v=>v.page+' / '+v.title),
@@ -53,12 +53,30 @@ export function requestFor(loc,book,question,deep,highlight){
     understoodTopics:book.known.slice(0,6).map(v=>v.title)
   };
   const context={...loc.details,progress,selection:highlight||undefined};
+  // Leave room for evidence from each named model inside the existing 7,200-character limit.
+  const size=()=>JSON.stringify(context).length;
+  const target=compare?2600:6900;
   for(const key of ['visibleModules','weights','modelFacts','dimensions','implementation','note','parameters']){
-    if(JSON.stringify(context).length<6900)break;
+    if(size()<=target)break;
     delete context[key];
   }
+  if(size()>target){
+    progress.recent=progress.recent.slice(0,2);progress.understoodTopics=progress.understoodTopics.slice(0,2);
+    for(const key of ['equations','inputs','outputs','description']){
+      if(size()<=target)break;
+      delete context[key];
+    }
+  }
+  if(compare){
+    context.comparison=compare(7060-size());
+    if(size()>7160)throw new RangeError('comparison');
+  }
   const history=book.history.filter(t=>t.a&&t.state==='done').slice(-4)
-    .map(t=>({q:'['+t.loc.title+' · '+t.loc.section+'] '+t.q.slice(0,340),a:t.a.slice(0,1000)}));
+    .map(t=>{
+      const ids=t.comparison?.ids;
+      const group=Array.isArray(ids)?' · 对比 '+ids.slice(0,3).join(' / '):'';
+      return {q:'['+t.loc.title+' · '+t.loc.section+group+'] '+t.q.slice(0,340),a:t.a.slice(0,1000)};
+    });
   return {question,deep,history,context};
 }
 export function suggestions(loc){

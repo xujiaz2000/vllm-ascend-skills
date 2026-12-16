@@ -55,6 +55,8 @@
     if(controller.signal.aborted)return;
     instance=plugin.mount({
       endpoint,workspace,masthead,inspector,read,signal:controller.signal,
+      // Registry entries are read-only sources. Never navigate to gather another model's facts.
+      models:Array.from(models.values()),
       beforeOpen(){if(tour)stopTour();dismiss();closeMenu()},
       showTopic(route){
         const p=new URLSearchParams(route);

@@ -1,12 +1,15 @@
 import {authorize,ask,deviceRecord} from './client.js';
 import {loadStudy,saveStudy,clearAllStudy,forgetStudy,recordVisit,locationOf,mark,requestFor,suggestions} from './study.js';
 import {escapeText as esc,format,icon} from './format.js';
+import {createComparison} from './compare.js';
 
 const control=(action,label,glyph)=>'<button class="at-icon" type="button" data-at="'+action+'" aria-label="'+label+'" title="'+label+'">'+icon(glyph)+'</button>';
 const inputButton=(id,text,glyph)=>'<button data-at="'+id+'">'+icon(glyph,16)+text+'</button>';
 const mobile=()=>matchMedia('(max-width:820px)').matches;
 export function mount(host){
   const {workspace,masthead,inspector,endpoint,signal}=host;
+  const compare=createComparison(host.models||[]);
+  const multi=host.models?.length>1;
   const panel=document.createElement('aside');
   panel.id='at-assistant';panel.hidden=true;
   panel.setAttribute('aria-label','Atlas 学习助手');
@@ -35,10 +38,12 @@ export function mount(host){
           <p>解锁后可在此浏览器持续使用。共用设备用完请锁定。</p>
         </form>
         <form class="at-compose" hidden>
+          <div class="at-pinned" hidden><button type="button" data-at="compare-list"></button>${control('unpin','取消模型对比','x')}</div>
           <div class="at-quote" hidden><span></span>${control('unquote','取消引用','x')}</div>
           <textarea aria-label="向 Atlas 提问" rows="2" maxlength="1500" placeholder="有哪里没看懂？"></textarea>
           <div class="at-tools">
             <button data-at="deep" type="button" aria-pressed="false" title="默认用容易理解的方式讲解，打开后深入讲解">${icon('depth',16)} 深入讲解</button>
+            <button data-at="compare" type="button" aria-pressed="false" title="选择其他模型进行对比" aria-label="对比模型" ${multi?'':'hidden'}>${icon('compare',16)} 对比</button>
             ${control('hints','当前模块的推荐问题','idea')}
             <span class="at-size"></span>
             <button class="at-send" type="submit" aria-label="发送问题" title="发送问题">${icon('send')}</button>
@@ -60,6 +65,10 @@ export function mount(host){
   shade.id='at-shade';shade.hidden=true;workspace.append(shade);
   let loc=host.read(),book=loadStudy(loc.id),device=null,ready=false,durable=true,viewMode='';
   let quote='',captured='',deep=false,pending=null,unlocking=null,opener=null,studyOK=true;
+  let pinned=[],issue='',candidates=[],resume=true,previousModel='';
+  function resetComparison(){
+    pinned=[];issue='';candidates=[];resume=false;
+  }
   const drafts=new Map();
   const events=(element,key,fn,options={})=>element.addEventListener(key,fn,{...options,signal});
   const channels=typeof BroadcastChannel==='function'?new BroadcastChannel('atlas-device-v1'):null;
@@ -83,7 +92,8 @@ export function mount(host){
     welcome.hidden=!!device&&book.history.length>0;
     if(welcome.hidden)return;
     welcome.innerHTML='<div class="at-intro"><b>从「'+esc(loc.topic)+'」开始</b>'+
-      '<p>我会跟随你选中的模块，先用简单的例子解释。想看公式或推导时，可以再追问。</p></div>'+hintList();
+      '<p>我会跟随你选中的模块，先用简单的例子解释。'+
+      (multi?'想比较结构，直接写型号，或点「对比」选模型。':'想看公式或推导时，可以再追问。')+'</p></div>'+hintList();
     scroller.scrollTop=0;
   }
   function controls(){
@@ -91,6 +101,11 @@ export function mount(host){
     compose.hidden=!ready||!device;
     pick('hints').hidden=!welcome.hidden;
     pick('deep').setAttribute('aria-pressed',String(deep));
+    pick('compare').setAttribute('aria-pressed',String(!!pinned.length));
+    el('.at-pinned').hidden=!pinned.length;
+    const names=pinned.map(compare.label).join('、');
+    pick('compare-list').textContent='对比 · '+names;
+    pick('compare-list').title=names;
     el('.at-size').textContent=question.value.length>1250?question.value.length+'/1500':'';
     submit.disabled=!pending&&!question.value.trim();
     submit.setAttribute('aria-label',pending?'停止生成':'发送问题');
@@ -105,7 +120,9 @@ export function mount(host){
   function conversationItem(t){
     const row=document.createElement('article');
     row.className='at-turn';
+    const names=Array.isArray(t.comparison?.ids)?t.comparison.ids.slice(0,3).map(compare.label).filter(Boolean):[];
     row.innerHTML='<button class="at-return" data-at="return" title="回到提问时的位置">'+icon('node',14)+esc(t.loc.title)+' · '+esc(t.loc.section)+'</button>'+
+      (names.length?'<div class="at-reference">'+icon('compare',14)+'<span>对比 · '+esc(names.join(' / '))+'</span></div>':'')+
       '<div class="at-question">'+(t.quote?'<small>'+esc(t.quote.slice(0,100))+'</small>':'')+esc(t.q)+'</div>'+
       '<div class="at-author">'+icon('spark',16)+' Atlas'+(t.deep?'<small>深入讲解</small>':'')+'</div>'+
       '<div class="at-answer"></div><div class="at-feedback"></div>';
@@ -134,7 +151,17 @@ export function mount(host){
     if(!mode){drawer.replaceChildren();return}
     const progress=mode==='progress';
     let content='';
-    if(mode==='hints'){
+    if(mode==='compare'){
+      const list=compare.options(loc.id);
+      const choices=list.sort((a,b)=>Number(candidates.includes(b.id))-Number(candidates.includes(a.id)));
+      content=(issue?'<div role="status" class="at-notice">'+esc(issue)+'</div>':'')+
+        '<p>以 '+esc(loc.model)+' 为起点，最多再选两款。发送时会提取问题涉及的模块，不会读取其他模型的对话或进度。</p>'+
+        '<div class="at-options">'+choices.map(m=>{
+          const on=pinned.includes(m.id);
+          return '<button data-at="choose" data-id="'+esc(m.id)+'" aria-pressed="'+on+'" '+(!on&&pinned.length>=2?'disabled':'')+'>'+
+            '<span>'+esc(m.name)+(m.custom?' · 自定义':'')+'</span>'+(on?icon('check',17):'')+'</button>';
+        }).join('')+'</div><p>选中的型号会保留到取消对比或切换当前模型。也可以直接在问题中写出要比较的型号。</p>';
+    }else if(mode==='hints'){
       content=hintList();
     }else if(mode==='local'){
       const d=loc.details;
@@ -155,11 +182,12 @@ export function mount(host){
       content='<h4>'+esc(loc.model)+'</h4>'+
         (device?inputButton('history','清除本模型对话','bubble'):'')+inputButton('reset','重置本模型学习记录','erase')+
         '<h4>当前浏览器</h4>'+(device?inputButton('lock','锁定此浏览器','lock'):'')+inputButton('purge','清除 Atlas 全部本机数据','erase')+
-        '<p>按模型保留最近 40 轮对话。提问会将问题、当前图谱摘要、你引用的选文、进度和本模型最近 4 轮问答发送给 DeepSeek。请勿输入个人信息、口令或密钥。</p>'+
+        '<p>按模型保留最近 40 轮对话。提问会将问题、当前图谱摘要、选文、进度和本模型最近 4 轮问答发送给 DeepSeek。涉及其他型号时还会提供相应的结构摘要。请勿输入个人信息、口令或密钥。</p>'+
         '<p>当前使用 DeepSeek V4.1 Flash。每台设备每分钟最多 10 次，全站每天共 200 次，北京时间零点重置。AI 可能出错，请核对图谱原始资料。</p>';
     }
-    const title={progress:'学习记录',local:'图谱原文',settings:'本机数据',hints:'推荐问题'}[mode];
-    drawer.innerHTML='<div class="at-section"><strong>'+title+'</strong>'+control('chat','返回对话','x')+'</div>'+content;
+    const title={progress:'学习记录',local:'图谱原文',settings:'本机数据',hints:'推荐问题',compare:'对比模型'}[mode];
+    const back=mode==='compare'?'<button class="at-done" data-at="chat">完成（'+pinned.length+'/2）</button>':control('chat','返回对话','x');
+    drawer.innerHTML='<div class="at-section"><strong>'+title+'</strong>'+back+'</div>'+content;
     drawer.scrollTop=0;
   }
   function sync(){
@@ -167,6 +195,8 @@ export function mount(host){
     const changed=next.id!==loc.id;
     if(changed){
       cancel();
+      previousModel=loc.id;
+      resetComparison();resume=true;
       drafts.set(loc.id,question.value);
       question.value=drafts.get(next.id)||'';
       quote='';deep=false;book=loadStudy(next.id);
@@ -224,6 +254,7 @@ export function mount(host){
   }
   async function lock(notify=true){
     cancel();unlocking?.abort();pass.value='';device=null;
+    resetComparison();previousModel='';
     drafts.clear();quote='';question.value='';deep=false;drawDrawer('');conversation();
     if(notify)channels?.postMessage({action:'lock'});
     info('本机已锁定。');
@@ -242,6 +273,7 @@ export function mount(host){
     if(kind==='purge')await lock(false);
     if(kind==='purge'||id===loc.id){
       book=loadStudy(loc.id);drafts.delete(loc.id);
+      resetComparison();
       question.value=quote='';drawDrawer('');conversation();topic();
       if(!failed&&kind!=='purge')info('所选记录已清除。');
       if(failed)info('浏览器未能完成清除，请检查站点存储设置。');
@@ -283,8 +315,22 @@ export function mount(host){
   async function send(){
     if(pending||!device||!question.value.trim())return;
     const q=question.value.trim();
-    const request=requestFor(loc,book,q,deep,quote);
-    const turn={q,a:'',loc:locationOf(loc),quote,deep,state:'pending'};
+    const last=resume?book.history.findLast(t=>t.state==='done'):undefined;
+    const plan=compare.resolve(loc,q,pinned,last,previousModel);
+    if(plan.issue){
+      issue=plan.issue;candidates=plan.candidates||[];drawDrawer('compare');return;
+    }
+    const comparison=plan.ids?plan:undefined;
+    let request;
+    try{
+      const directory=compare.directory(loc,q);
+      const current=directory?{...loc,details:{...loc.details,availableModels:directory,comparisonLimit:Math.min(3,directory.length)}}:loc;
+      request=requestFor(current,book,q,deep,quote,comparison?budget=>compare.collect(plan,loc,q,budget):undefined);
+    }catch{
+      info('当前资料过长，暂未发送。请减少对比型号或缩短选文再试。');return;
+    }
+    resume=true;
+    const turn={q,a:'',loc:locationOf(loc),quote,deep,comparison,state:'pending'};
     const controller=new AbortController();
     book.history.push(turn);
     if(book.history.length>40){book.history.shift();thread.firstElementChild?.remove()}
@@ -336,7 +382,21 @@ export function mount(host){
     switch(at){
       case 'close':close();break;
       case 'hints':case 'local':case 'progress':case 'settings':drawDrawer(viewMode===at?'':at);break;
-      case 'chat':drawDrawer('');focusInput();break;
+      case 'chat':
+        if(viewMode==='compare'&&pinned.length&&!question.value.trim())question.value='对比一下它们的「'+loc.topic+'」有什么异同？';
+        drawDrawer('');controls();focusInput();break;
+      case 'compare':case 'compare-list':issue='';candidates=[];drawDrawer('compare');break;
+      case 'choose':{
+        const id=target.dataset.id;
+        if(pinned.includes(id))pinned=pinned.filter(x=>x!==id);
+        else if(pinned.length<2)pinned.push(id);
+        resume=false;issue='';
+        const scroll=drawer.scrollTop;
+        drawDrawer('compare');drawer.scrollTop=scroll;
+        Array.from(drawer.querySelectorAll('[data-at=choose]')).find(b=>b.dataset.id===id)?.focus({preventScroll:true});
+        controls();break;
+      }
+      case 'unpin':resetComparison();controls();focusInput();break;
       case 'hint':drawDrawer('');prefill(suggestions(loc)[+i]);break;
       case 'mark':
         mark(loc,book);persist();topic();
@@ -353,6 +413,10 @@ export function mount(host){
       case 'retry':
         if(turn){
           deep=turn.deep;
+          resetComparison();
+          if(Array.isArray(turn.comparison?.ids)&&turn.comparison.ids.includes(loc.id)){
+            pinned=turn.comparison.ids.filter(id=>id!==loc.id&&compare.label(id)).slice(0,2);
+          }
           if(turn.loc.route!==loc.route)host.showTopic(turn.loc.route);
           prefill(turn.q,turn.quote);
         }

@@ -38,6 +38,7 @@ const shapes={
   retry:'<path d="M3 5v6h6M3 11a9 9 0 1 1 2 8"/>',
   stop:'<rect fill="currentColor" x="6" y="6" width="12" height="12" rx="2"/>',
   idea:'<path d="M9 18h6m-5 3h4M9 15c0-2-4-2.5-4-7a7 7 0 0 1 14 0c0 4.5-4 5-4 7"/>',
+  compare:'<rect x="3" y="5" width="7" height="14" rx="2"/><rect x="14" y="5" width="7" height="14" rx="2"/><path d="M5.5 9h2m9 0h2M5.5 12h2m9 0h2"/>',
   depth:'<path d="m2 8 10-5 10 5-10 5L2 8Zm0 5 10 5 10-5M2 17l10 5 10-5"/>',
   erase:'<path d="M4 6h16m-13 0 1 15h8l1-15M10 3h4m-4 7v7m4-7v7"/>',
   bubble:'<path d="M21 11a9 9 0 0 1-12 8l-6 2 1.9-5A9 9 0 1 1 21 11ZM8 10h8m-8 4h5"/>'

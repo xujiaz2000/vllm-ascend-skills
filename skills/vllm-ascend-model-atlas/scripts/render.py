@@ -31,7 +31,7 @@ BUILTINS = {
     "Step 5": ("step5", "stepfun"),
 }
 LICENSES = ["license-icons", "Inter/LICENSE", "Plex/LICENSE", "katex/LICENSE"]
-PLUGIN = ("atlas.js", "atlas.css", "panel.js", "client.js", "study.js", "format.js")
+PLUGIN = ("atlas.js", "atlas.css", "panel.js", "client.js", "study.js", "format.js", "compare.js")
 
 
 def read(path):
