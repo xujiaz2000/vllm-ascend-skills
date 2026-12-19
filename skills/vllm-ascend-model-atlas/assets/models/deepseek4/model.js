@@ -191,19 +191,21 @@ for(const size of ['Flash','Pro']){
     const kit=graphKit(),{node,n,tensor,arc,line,branch,mark,path,finish}=kit;
     const {mode,ratio:r,hash}=layers[i];
     if(view==='overview'){
-      const w=mobile?472:572,x=w/2,side=mobile?119:144,width=mobile?224:255;
+      const w=mobile?514:586,x=w/2,side=mobile?139:154,width=mobile?222:254;
       const main=(id,x,y,label,sub,w=318,tag='')=>node(id,x,y,w,80,label,sub,'main',tag);
       main('input',x,53,'文本输入','Text Tokens');
       line(x,93,136);mark(x+53,115,'[B, S]');
       main('embed',x,176,'嵌入与扩流','Embedding · 4 streams');
       line(x,216,268);mark(x+67,242,'[B, S, 4, H]');
-      main('decoder',x,308,'解码器',flash?'SWA · CSA · HCA':'CSA · HCA',357,'×'+L);
+      main('decoder',x,308,'解码器',(flash?'2 SWA · ':'')+count(4)+' CSA · '+count(128)+' HCA',400,'×'+L);
       arc(x-28,348,x-side,414);arc(x+28,348,x+side,414,'draft');
-      mark(x,378,'四流特征','blue');
+      mark(x,378,'四路残差','blue');
       main('head',x-side,454,'输出头','LM Head',width);
       main('draft',x+side,454,'多词元预测','MTP × 1',width);
+      path('M'+(x-side+width/2)+' 454H'+(x+side-width/2),'draft');
+      mark(x,435,'词元','pink');
       line(x-side,494,536);line(x+side,494,536,'draft');
-      tensor(x-side,559,'下一词元','[B, V]',186);
+      tensor(x-side,559,'主模型分数','[B, V]',186);
       tensor(x+side,559,'草稿分数','[B, V]',186,true);
       return finish(w,600);
     }
@@ -229,8 +231,8 @@ for(const size of ['Flash','Pro']){
         arc(mid-20,59,first,92);arc(mid+20,59,last,92);
         const stage=r?323:216;
         if(r){
-          put('compress',last,220,'全局压缩','Ratio · '+r);
-          put(r===4?'indexer':'global',first,220,r===4?'稀疏选位':'完整块地址',r===4?'Top-'+K:'All blocks');
+          put('compress',last,220,'全局压缩',r+' 位 → 1 条 KV');
+          put(r===4?'indexer':'global',first,220,r===4?'稀疏选位':'完整块地址',r===4?'Top-'+K+' 块':'全部完整块');
           if(r===4)line(first,150,191,'shared');
           else path('M'+(mid-65)+' 59H11V220H'+(first-bw/2),'shared');
           path('M'+(mid+65)+' 59H'+(w-11)+'V220H'+(last+bw/2),'shared');
@@ -309,6 +311,17 @@ for(const size of ['Flash','Pro']){
 
 
   registerModel({
+    highlights:[['混合注意力','attention','kv',2],['专家路由','router','',3],['四流 mHC','hc','',2]],
+    guide(view,i){
+      const {ratio,hash}=layers[i];
+      if(view==='router'||view==='moe')return layerGuide(view,[[hashEnd-1,'查表'],[hashEnd,'动态路由']],
+        hash?'用词元 ID 直接查表选专家，仍按分数计算权重。':'路由偏置只用于选取专家，合并权重来自原始分数。');
+      if(view==='layer'||view==='attention'||view==='compress'){
+        const rows=[...(flash&&view!=='compress'?[[0,'SWA']]:[]),[2,'CSA · 4:1'],[3,'HCA · 128:1']];
+        const global=ratio===4?'从 2,048 个全局条目中选 '+fmt(K)+' 个':ratio?'读取全部 64 个全局条目':'没有全局分支';
+        return layerGuide(view,rows,'可见 8,192 个位置时，局部读 128 个，'+global+'。');
+      }
+    },
     series:'DeepSeek',released:flash?'2026-07-31':'2026-08-13',
     id:name.toLowerCase(),name,logo:'deepseek',summary:total+' · '+L+' 层 · CSA / HCA · mHC',
     about:'采用 '+name+' 的原始混合精度检查点 '+version+'。主干和 MTP 分开统计。核对了 '+fmt(cp.count)+' 个张量以及 '+cp.files.length+' 个文件头。参数量级来自模型卡，字节数按分片中的实际存储计算。',

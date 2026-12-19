@@ -139,6 +139,34 @@ for(const m of registry.values()){
     const layer=m.resolveLayer(view,i??m.defaultLayer);
     if(node)assert(m.makeGraph(view,layer).nodes.some(n=>n.id===node),[m.id,from,view,node,layer].join(' '));
   };
+  for(const [name,view,node,i] of m.highlights||[]){
+    assert(name.trim());
+    assert(m.validLayer(view,i),m.id+' landmark '+name);
+    validateDest(view,node,i,'landmark '+name);
+  }
+  for(const [view,e] of Object.entries(m.examples||{})){
+    const i=m.levels(view)[0].id;
+    const ids=new Set(m.makeGraph(view,i).nodes.map(n=>n.id));
+    for(const value of [e.min,e.initial,e.max,...e.presets.map(([n])=>n)]){
+      assert(Number.isInteger(value)&&value>=e.min&&value<=e.max,m.id+' example input');
+      const data=e.run(value,i),mask=data.mask;
+      assert(Object.keys(data.sub).every(id=>ids.has(id)),m.id+' sample nodes');
+      assert(data.note&&data.rows.length&&!/undefined|NaN/.test(JSON.stringify(data)),m.id+' sample result');
+      if(mask)assert(mask.used>=0&&mask.used<=mask.count&&mask.count<=128,m.id+' visible slots');
+    }
+    // A visible length counts from one. A position counts from zero.
+    const totals={
+      'step-5':[[0,1],[7,8],[4096,4097],[8194,4099],[8199,4104]],
+      'minimax-m3.1-flash':[[0,1],[127,128],[2047,2048],[2048,1921],[8194,1923]]
+    };
+    const pools=['qwen4-35b-a3b','qwen3.8-flash-next','glm-5.3-flash'];
+    const cases=totals[m.id]||(pools.includes(m.id)?[[1,1],[7,7],[2048,2048],[2052,2048],[4099,2051]]:[]);
+    for(const [n,total] of cases){
+      const data=e.run(n,i);
+      assert(data.note.includes(total.toLocaleString('en-US')+' 个'),m.id+' sample '+n);
+      assert.equal(data.mask.used,e.min===0?n%data.mask.count+1:n%data.mask.count);
+    }
+  }
   for(const v of m.nav){
     if(v.section)continue;
     for(const item of [v,...(v.children||[])])validateDest(item.view,item.node,item.layer,'nav');
@@ -149,6 +177,14 @@ for(const m of registry.values()){
     for(const i of steps){
       const label=[m.id,v,i].join(' ');
       const cat=m.catalog(i,(m.expertCount||1)-1,(m.visionCount||1)-1,v);
+      const controls=m.guide?.(v,i);
+      if(controls){
+        assert(controls.label&&controls.options.length&&controls.note&&!/undefined|NaN/.test(controls.note),label+' guide');
+        for(const o of controls.options){
+          assert(o.label&&m.layers[o.layer]&&m.validLayer(o.view,o.layer),label+' variant');
+          validateDest(o.view,o.node,o.layer,'variant '+o.label);
+        }
+      }
       const g=m.makeGraph(v,i);
       assert(g.nodes.some(n=>n.id===m.startNode[v]),label+' start');
       if(v!=='overview'){

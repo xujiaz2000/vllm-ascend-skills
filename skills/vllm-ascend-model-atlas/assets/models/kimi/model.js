@@ -390,15 +390,18 @@
         node('text',159,50,246,74,'文本输入','Text Tokens','main');
         node('vision',481,50,254,74,'视觉输入','MoonViT-V2 · 27 层','main');
         node('merge',320,161,312,70,'图文融合','Embedding Merge','main');
-        node('body',320,285,356,80,'混合注意力主干','69 KDA + 24 DSA','main','×93');
-        node('depth',320,414,336,74,'注意力残差','Block AttnRes','main','×8');
-        node('out',320,539,316,76,'文本输出','RMSNorm + LM Head','main');
-        arc(159,87,288,126);arc(481,87,352,126);line(320,196,245);
-        line(320,325,377);line(320,451,501);
-        path('M488 414H562Q574 414 574 402V297Q574 285 562 285H498','shared');
-        mark(572,351,'跨块读出','pink');
-        path('M164 161H76Q64 161 64 173V402Q64 414 76 414H152','shared');
-        mark(64,285,'嵌入槽','mint');
+        node('body',168,335,290,88,'混合主干','69 KDA + 24 DSA','main','×93');
+        node('depth',483,335,244,88,'块间残差','Block AttnRes','main');
+        node('out',320,539,322,76,'文本输出','深度读出 + LM Head','main');
+        arc(159,87,288,126);arc(481,87,352,126);
+        arc(273,196,168,291);arc(367,196,483,291,'shared');
+        mark(481,226,'嵌入槽','blue');
+        path('M220 291V273Q220 261 232 261H416Q428 261 428 273V291','shared');
+        mark(320,261,'分块写入','blue');
+        path('M428 379V397Q428 409 416 409H232Q220 409 220 397V379','shared');
+        mark(320,409,'逐子层读出','blue');
+        arc(150,379,274,501);arc(500,379,366,501,'shared');
+        mark(150,467,'末块前缀');mark(502,467,'8 个历史槽','blue');
         return stretch(640,605);
       }
       case 'input':return flow([
@@ -415,8 +418,8 @@
         ['ff',i?'潜空间专家':'稠密前馈',i?'896 选 16 + 2 共享':'SiTU-GLU · 33,792'],['appendF','累加前馈结果','Update Prefix'],
         [null,'输出前缀','[B, S, H]']),[],[...(l.fresh?[]:[[0,3,-1]]),[3,6,1]]);
       case 'res':return flow([
-        [[null,'已完成的块','L'+i+' · 历史',true],[null,'当前块前缀','L'+l.first+' – '+i]],
-        [['bank','组织残差来源','每 12 层写槽']],[['resScore','跨深度打分','RMSNorm + Linear']],
+        [[null,'历史槽 · 注意力前',Math.ceil(i/group)+' 个槽',true],[null,'进入 L'+i+' 的前缀',i===0?'词嵌入':l.fresh?'上一块末端':'L'+l.first+' – '+(i-1)]],
+        [['bank',l.fresh?'写入历史槽 '+l.block:'块内继续累加','前馈前 · '+(l.block+1)+' 个历史槽']],[['resScore','跨深度打分','RMSNorm + Linear']],
         [['resMix','加权读出','Depth Softmax']],[['resNorm','子层归一化','RMSNorm']],[out]
       ],[],[[1,3,-1,'shared']]);
       case 'kda':return flow([[x],[['qkv','三路投影','96 × 128'],['decay','状态控制门','Decay + Delta']],
@@ -461,6 +464,14 @@
     }
   }
   registerModel({
+    highlights:[['混合注意力','layer','attention',91],['块间残差','res','bank',12],['潜空间专家','moe','downLatent',3]],
+    guide(view,i){
+      const l=layers[i];
+      if(view==='layer')return layerGuide(view,[[0,'稠密'],[2,'KDA'],[3,'DSA'],[91,'DSA'],[92,'末层']],
+        (i>=91?'L91 和 L92 连续执行 DSA。':'每组前三层用 KDA，第四层用 DSA。')+(i?'本层使用潜空间 MoE。':'只有 L0 使用稠密前馈。'));
+      if(view==='res')return layerGuide(view,[[0,'嵌入'],[11,'块末'],[12,'写槽'],[84,'末块'],[92,'末层']],
+        'L'+i+' · 注意力前可读 '+Math.ceil(i/group)+' 个历史槽，前馈前可读 '+(l.block+1)+' 个。两者都另有当前前缀。');
+    },
     series:'Kimi',released:'2026-10-24',
     id:'kimi-k3.1-pro',name:'Kimi K3.1 Pro',logo:'kimi',summary:'2.8T · KDA + Gated DSA · 图文',
     about:'采用 Moonshot AI 的 Kimi-K3.1-Pro 检查点 '+sha.slice(0,7)+'。将官方配置中从 1 开始的层列表转换到权重键使用的 L0–92。已逐项核对 96 个分片头与官方索引。图中张量以逻辑维度为主，文件精度和打包形状见权重页。伪代码可对照固定版本 vLLM。',

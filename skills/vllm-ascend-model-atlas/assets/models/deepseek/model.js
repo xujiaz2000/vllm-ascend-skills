@@ -595,6 +595,17 @@ for(const l of layers){
   if(l.mem)l.flag='E';
 }
 registerModel({
+  highlights:[['CED 路径','ced','cedBoundary',20],['CSA2 复用','csa2','trace',25],['Engram','memory','lookup',14]],
+  guide(view,i){
+    const l=layers[i];
+    if(view==='layer'){
+      const detail=!l.ratio?'仅滑窗':l.mode==='Full'?'新建全局 KV 与选位':'主 KV 取自 L'+l.kv+'，选位'+(l.idx===i?'由本层重算':'取自 L'+l.idx);
+      return layerGuide(view,[[1,'记忆'],[2,'压缩'],[20,'投影'],[24,'重选'],[25,'复用']],
+        (i<20?'编码器':'解码器')+' · L'+i+(l.mem?' 先注入 Engram，再进入注意力。':' · ')+detail);
+    }
+    if(view==='memory')return layerGuide(view,tc.engram_layer_ids.map(j=>[j,'记忆注入']),
+      '仅在 L1 和 L14 入口融合短语记忆，图像位置的注入门置零。');
+  },
   series:'DeepSeek',released:'2026-09-10',
   id:'deepseek-v4.1-flash', name:'DeepSeek-V4.1-Flash',logo:'deepseek',
   summary:'552B · CED 因果编码器与解码器 · CSA2',

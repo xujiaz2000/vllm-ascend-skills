@@ -173,14 +173,14 @@
       add('merge','视觉块合并','Patch Merger','mint','grid','最后一个视觉层后，先逐块归一化，再拼接同一 2 × 2 空间网格中的四块，用两次线性变换对齐语言宽度。','合并因子~4|拼接宽度~4,608|输出宽度~'+H,vt,pooled,
         tex`v_j=W_2\operatorname{GELU}\!\left(W_1\left[\operatorname{LN}(h_p)\right]_{p\in j}+b_1\right)+b_2`,'视觉位置数缩到四分之一。','merger','u = reshape(layer_norm(h), (-1,4608))\nv = fc2(gelu(fc1(u)))',mergerWeights);
 
-      const patternDesc=`主干共有${L} 层，按四层一组重复 ${L/4} 次。前三层用 GDN 更新状态，第四层通过 QSA 检索原始 KV。每个子层均通过门控残差与主干交换信息。`;
+      const patternDesc=`主干共有 ${L} 层，按四层一组重复 ${L/4} 次。前三层用 GDN 更新状态，第四层通过 QSA 检索原始 KV。每个子层均通过门控残差与主干交换信息。`;
       add('stack','混合主干','GDN · QSA · MoE','blue','layers',patternDesc,
         `主干宽度~${H}|GDN 层数~${L*3/4}|QSA 层数~${L/4}|专家路由~${E} 选 ${K}|N-gram~L1 · 第 2 层`,b,z,
         tex`X_{4j+4}=\mathcal S_{4j+3}\circ\mathcal G_{4j+2}\circ\mathcal G_{4j+1}\circ\mathcal G_{4j}(X_{4j})`,
         'G、S 分别表示带 GDN 和 QSA 的完整层。相同的层类型使用不同的权重。','model','x = repeat(fused, branches=4)\nfor i in range(L):\n    x = decoder[i](x, ids, cache)\nreturn final_mixer(x)',[],{
           art:'decoder',open:'group',range:[0,L-1],sources:groupSources});
       for(let slot=0;slot<4;slot++){
-        const l=base+slot,sparse=slot===3,ple=slot===1&&base===0;
+        const l=base+slot,sparse=layers[l].qsa,ple=layers[l].ple;
         const mode=sparse?'QSA':'GDN';
         add('slot'+slot,'L'+l+' · '+mode,mode+' + MoE',sparse?'purple':ple?'gold':'blue',sparse?'search':'wave',
           (ple?'仅在首组的第二层注入 N-gram 特征。':'')+(sparse?'本组最后一层对完整微块打分，再用选中位置的原始键值执行注意力。':'用本层独立的递推矩阵更新历史摘要。')+'注意力写回后，再读出一条 H 维向量供 MoE 计算。',
@@ -277,7 +277,7 @@
         tex`\bar k_j=R_{4j}\,\mathcal N\!\left(\tfrac14\sum_{r=0}^3 k^I_{4j+r}\right)`,'只压缩用于筛选的表示，原始 K、V 保持逐位置存储。','index','pooled = norm(mean(blocks, axis=token))\nblock_key = rope(pooled, pos=block_start)',[idxWeights[2]]);
       add('rank','微块评分','ReLU Head Sum','purple','search','每个查询头与共享块键做点积，逐头截断负值后求和并缩放，得到一个块分数。只保留当前因果范围内的完整块。','查询头~4|分数合并~ReLU 后求和|缩放~1 / √128','索引 Q~B S 4 128|块键~B J 128','块分数~B S J',
         tex`s_{t,j}=\frac{\sum_{h=1}^{4}\max(0,\langle q^I_{t,h},\bar k_j\rangle)}{\sqrt{128}}`,'分数控制选块。正式注意力会重新使用主查询、键计算权重。','index','scores = relu(dot(iq, block_key)).sum(heads) / sqrt(128)\nscores = mask_incomplete_or_future(scores)');
-      add('top','选块与尾部','Block Top-K','purple','search','最多选出 512 个完整微块，展开后追加当前未满 4 个的有效尾部。例如 T 为 4,099 时，可保留 512 × 4 + 3 个位置。','配置预算~2,048 token|完整块~至多 512|额外尾部~0–3 token','块分数~B S J','选中位置~B S A',
+      add('top','选块与尾部','Block Top-K','purple','search','最多选出 512 个完整微块，展开后追加当前未满 4 个的有效尾部。','配置预算~2,048 token|完整块~至多 512|额外尾部~0–3 token','块分数~B S J','选中位置~B S A',
         tex`A_t=4\min(512,\lfloor T/4\rfloor)+(T\bmod4)`,'按 Transformers 的 include_tail=True 描述单条无填充序列。缺少的选位不计数。','select','chosen = topk(valid_scores, min(512, J))\nids = flatten(4*chosen[:,None] + arange(4))\nids = concat(ids, valid_tail)',[],{open:'scores'});
       add('score','稀疏注意力聚合','Sparse GQA','purple','graph','按索引取出 token 级 K、V，查询头与其对应的 KV 组计算缩放点积注意力。索引分数只指定可见集合。',`查询头~${N}|KV 头~2|每头维度~256`,'Q~B S N 256|K、V 各~B T 2 256|选中位置~B S A','头输出~B S N 256',
         tex`O_h=\operatorname{softmax}\!\left(\frac{Q_h K_{I,g(h)}^\top}{16}\right)V_{I,g(h)}`,'g(h) 给出查询头对应的 KV 组，16 为 256 的平方根。','qsa','selected_k, selected_v = kv[ids]\ny = grouped_attention(q, selected_k, selected_v)',[],{open:'scores'});
@@ -400,7 +400,7 @@
         const rows=[[null,'四路残差输入',wide]];
         for(let j=0;j<4;j++){
           const prefix='L'+(base+j);
-          const plus=base===0&&j===1;
+          const plus=layers[base+j].ple;
           rows.push(['slot'+j,prefix+' · '+(j===3?'QSA':'GDN')+' + MoE',plus?'首组额外注入 N-gram':j===3?'微块选位 · 分组查询':'状态递推 · 门控写回']);
         }
         rows.push([null,'四路残差输出',wide]);
@@ -476,8 +476,8 @@
         n('kvcache',435,157,'原始键值','2 KV × 256');
         arc(165,186,140,264);arc(435,186,190,264);
         n('position',165,293,'M-RoPE','64 / 256 dim');
-        n('indexer',435,293,'微块索引','4 Q · 1 K · 128 dim');
-        path('M408 43H568Q580 43 580 55V281Q580 293 568 293H548','shared');
+        n('indexer',435,293,'微块索引','4 Q · 1 K · 128',250);
+        path('M408 43H568Q580 43 580 55V281Q580 293 568 293H560','shared');
         mark(565,225,'H','blue');
         arc(165,322,272,398);arc(435,322,328,398);
         mark(159,353,'Q · KV');mark(435,353,'位置集合');
@@ -580,6 +580,29 @@
       ['模型配置',file(data,'config.json'),'settings'],['实现',modelCode(data),'code'],['vLLM',vlRoot+'models/qwen4_exp/nvidia/model.py#L265-L437','github'],['Hugging Face',hf(data),'hf']
     ];
     registerModel({
+      highlights:[['四层分组','group','slot1',0],['N-gram','ple','lookup',1],['QSA 选块','index','top',3]],
+      guide(view,i){
+        if(view==='group'){
+          const base=i-i%4;
+          return layerGuide(view,[0,4,L-4].map(j=>[j+i%4,'L'+j+' – '+(j+3),view,null,'第 '+(j/4+1)+' 组']),
+            '第 '+(base/4+1)+' / '+L/4+' 组 · 前三层更新状态，第四层检索 KV。'+(!base?'仅 L1 注入短语嵌入。':'本组无短语注入。'),'代表组');
+        }
+        if(view==='layer'){
+          const b=i-i%4;
+          return layerGuide(view,layers.slice(b,b+4).map(l=>[l.id,l.mode]),
+            (layers[i].ple?'先注入 N-gram。':'')+(layers[i].qsa?'按微块检索，回读原始 KV。':'GDN 递推更新状态。')+'前馈从 '+E+' 个专家选 '+K+' 个，另有 1 个共享专家。');
+        }
+      },
+      examples:{index:{
+        label:'可见长度 T',min:1,max:tc.max_position_embeddings,initial:4099,
+        presets:[[7,'短序列'],[2048,'满预算'],[4099,'有尾段']],
+        run(T){
+          const complete=Math.floor(T/4),keep=Math.min(512,complete),tail=T%4,total=keep*4+tail;
+          return {mask:{label:'未满微块',count:4,used:tail},note:'T = '+fmt(T)+' · 均值池化只用于选块，展开后回读 '+fmt(total)+' 个原始 KV 位置。',
+            sub:{pack:fmt(complete)+' 个整块 + '+tail+' 位',rank:'评分 '+fmt(complete)+' 个微块',top:keep+' × 4 + '+tail+' = '+fmt(total)},
+            rows:[['可见长度 T',fmt(T)],['选中整块 / 尾部',keep+' / '+tail+' 位']],last:{sub:'A = '+fmt(total)}};
+        }
+      }},
       series:'Qwen',released:exp?'2026-08-26':'2026-12-04',
       id:name.toLowerCase(),name,logo:'qwen',links,
       summary:`${main} · 激活 ${active} · ${L} 层 · ${exp?'架构预览':'1M'}`,

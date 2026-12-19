@@ -148,7 +148,13 @@ button.block:hover:not(:disabled){color:var(--color);border-color:var(--color);b
 #key{display:flex;align-items:center;gap:16px;position:absolute;bottom:25px;right:20px;color:var(--muted);font-size:.8125rem;cursor:default}
 #key span{display:flex;align-items:center;gap:7px}
 #key b{height:0;width:23px;border-top:2px solid var(--wire)}
-#key span:last-child b{border-top:2px dashed var(--wire2)}
+#key .reuse b{border-top:2px dashed var(--wire2)}
+#key .draft-key b{border-top:2px dashed var(--pink)}
+#key .external-key b{border-top:2px dashed var(--gold)}
+#key .skip-key b{border-top:2px dashed var(--wire)}
+@container(max-width:530px){
+  #key:has(.draft-key:nth-child(3)) span:first-child{display:none}
+}
 #playback{left:50%;transform:translateX(-50%);font-size:.875rem;white-space:nowrap;max-width:98%;gap:4px}
 #playback span{margin:0 8px;overflow:hidden;text-overflow:ellipsis}
 .playing #zoom,.playing #key,.playing .demo{display:none}
@@ -601,4 +607,68 @@ th{background:var(--surface);font-weight:530;color:var(--muted);white-space:nowr
   #world:is(.view-ced,.view-cedFull,.view-cedDecode,.view-csa2) .edge-label{font-size:1rem}
   #world.view-overview .block[data-val="ced"] b{font-size:1.16rem}
   #world.view-overview .block[data-val="ced"] .block-label span{font-size:.96rem}
+}
+
+/* Overview landmarks, layer switches and numerical examples. */
+#canvas{container-type:inline-size}
+.read-links{display:flex;align-items:center;gap:6px;margin-left:6px}
+.read-links button{color:var(--accent);font-size:.83rem;padding:7px 8px;line-height:1.25;gap:3px;border-radius:7px;white-space:nowrap;background:color-mix(in srgb,var(--accent) 8%,var(--side))}
+.read-links button:hover,.example-controls button:hover{background:var(--raised);color:var(--fg)}
+.read-links .icon{opacity:.72}
+#toolbar:has(.example-controls){flex:none;flex-wrap:wrap;gap:8px;padding-block:9px}
+.path-note,.example-controls output{display:block;flex:1 0 100%;color:var(--txt);text-align:center;line-height:1.45;font-size:.855rem;text-wrap:balance}
+.path-note{margin-top:-2px}
+.example-controls{display:flex;flex:1 0 100%;align-items:center;justify-content:center;flex-wrap:wrap;gap:7px}
+.example-controls label,.example-controls [role=group]{display:flex;align-items:center;gap:5px;font-size:.85rem;color:var(--muted)}
+.example-controls input{width:8.2em;font:500 .88rem var(--mono);padding:6px 4px 6px 9px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--fg)}
+.example-controls button{font-weight:550;font-size:.83rem;border-radius:7px;background:var(--surface);color:var(--txt);border:1px solid var(--line);padding:6px 10px}
+.example-controls button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.example-controls .apply-example{background:var(--brand);color:white;border-color:transparent}
+.example-controls [role=group]{margin-left:9px}
+.view-options button{gap:.35em}
+.panehead>span{margin-right:0}
+.scale span:first-child{transform:translateX(-22%)}
+.scale span:last-child{transform:translateX(-80%)}
+.scale span:only-child{transform:translateX(-50%)}
+@container(max-width:685px){
+  #toolbar:has(.read-links){flex:none;flex-wrap:wrap;gap:6px;padding-block:7px}
+  .read-links{order:2;flex:1 0 100%;margin:0}
+  .read-links button{flex:1}
+  .crumb i,.back span,.demo span{display:none}
+}
+@container(max-width:530px){
+  #toolbar:has(.example-controls){gap:6px;padding-block:6px}
+  .example-controls{gap:5px}
+  .example-controls [role=group]{margin:0}
+  .example-controls button{font-size:.79rem;padding:6px 7px}
+  .example-controls input{width:6.7em;padding:6px}
+  .read-links button{padding:8px 2px;gap:1px;font-size:.8rem}
+  .view-options button:has(span){flex-direction:column;gap:1px;padding:4px 2px;font-size:.8rem}
+  .path-note,.example-controls output{font-size:.79rem}
+  #toolbar:has(.view-options,.example-controls) .mode{max-width:80px;overflow:hidden;text-overflow:ellipsis}
+}
+@container(max-width:395px){
+  .read-links .icon{display:none}
+  .example-controls [role=group]{flex:1 0 100%}
+  .example-controls [role=group] button{flex:1;padding:4px 2px}
+}
+@container(max-width:350px){
+  .read-links button{font-size:.76rem}
+  #toolbar:has(.view-options,.example-controls) .mode{display:none}
+}
+
+.slot-mask{flex:1 0 100%;display:flex;align-items:center;justify-content:center;gap:10px;color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums}
+.slot-cells{display:grid;grid-template-columns:repeat(var(--cols),1fr);width:clamp(108px,36%,196px);gap:2px}
+.slot-cells i{height:10px;background:color-mix(in srgb,var(--muted) 24%,transparent);border-radius:2px}
+.slot-cells:has(i:nth-child(32)) i{height:4px;border-radius:1px}
+.slot-cells i.visible{background:var(--teal)}
+@media(max-width:560px){
+  #world.view-sparse .op[data-val=projections]>.icon:last-child{display:none}
+  #world.view-indexer .op:is([data-val=imask],[data-val=pick],[data-val=imax],[data-val=idot]) .block-label b{font-size:1.23rem}
+  #world.view-indexer .op:is([data-val=imask],[data-val=pick],[data-val=imax],[data-val=idot]) .block-label span{font-size:1.04rem}
+  #world.view-layer .op[data-val=idx] .block-label b,#world.view-layer .op[data-val=latent] .block-label b{font-size:1.23rem}
+  #world.view-layer .op[data-val=idx] .block-label span,#world.view-layer .op[data-val=latent] .block-label span{font-size:1.1rem}
+  #world.view-attention .op:is([data-val=packed],[data-val=kernel],[data-val=cache],[data-val=vscale]) .block-label span{font-size:1.08rem}
+  .example-controls label{font-size:.82rem}
+  .example-controls input{width:7.4em}
 }

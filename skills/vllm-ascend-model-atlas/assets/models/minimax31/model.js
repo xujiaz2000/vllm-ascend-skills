@@ -340,7 +340,7 @@
       '块长~128|聚合轴~块内位置|最大块数~8,192 / 组',
       '掩码后分数~B S G T','块分数~B S G M',[poolEq],[scoreCode],[],msaLinks);
     def('pick','保留当前块','Per-Group Top-16','gold','table',
-      '每组独立选择最多 16 块，当前块强制占用其中一个名额。若当前可见 20 块，则从前 19 块中另选 15 块。',
+      '每组独立选择最多 16 块，当前块强制占用其中一个名额。历史候选不足 15 块时保留全部。',
       '最大块数~16|本地保留~1|首块保留~0|补齐槽~−1',
       '块分数~B S G M','逻辑块 ID~B S G J',[pickEq],
       [localCode,code('idx',291,306,'Top-K 尾槽','ids[slots >= visible_block_count] = -1')],[],msaLinks);
@@ -597,7 +597,7 @@
       line(176,81,137);line(504,81,137);
       arc(176,195,305,288);arc(504,195,375,288);
       mark(173,218,'文本');mark(505,218,'视觉特征');
-      n('fuse',340,317,'Embedding Fusion','image 200025 · video 200026',292);
+      n('fuse',340,317,'Embedding Fusion','图 200025 · 视频 200026',292);
       line(340,346,416);
       tensor(340,439,'主干输入','[B, S, 6144]');
     }else if(view==='vision'){
@@ -661,13 +661,13 @@
       tensor(176,44,'Index Q','[B, S, 4, 128]');
       tensor(504,44,'Index K Cache','[B, T, 1, 128]',216,true);
       arc(176,67,305,124);arc(504,67,375,124);
-      n('idot',340,153,'Query × Index Key','4 groups · 1 shared K',256);
-      line(340,182,223);n('imask',340,252,'Causal Mask','j ≤ t',256);
-      line(340,281,322);n('imax',340,351,'Block Max Pooling','128 tokens / block',256);
-      line(340,380,421);n('pick',340,450,'Top-16 Blocks','当前块 + 最多 15 个历史块',256);
-      line(340,479,518);tensor(340,541,'Logical Block IDs','[B, S, 4, ≤16]');
+      n('idot',340,153,'索引 Q · K 打分','4 组共享 1 个索引键头',304);
+      line(340,182,223);n('imask',340,252,'先屏蔽未来位置','j ≤ t',304);
+      line(340,281,322);n('imax',340,351,'块内取最大值','128 tokens / block',304);
+      line(340,380,421);n('pick',340,450,'每组 Top-16 块','当前块 + 最多 15 个历史块',304);
+      line(340,479,518);tensor(340,541,'逻辑块编号','[B, S, 4, ≤16]');
       mark(464,202,'[B, S, G, T]');mark(464,400,'[B, S, G, M]');
-      tensor(102,450,'本地块','⌊t / 128⌋',132,true);path('M168 450H212','shared');
+      tensor(102,450,'本地块','⌊t / 128⌋',132,true);path('M168 450H188','shared');
     }else if(view==='scores'){
       H=604;
       tensor(171,56,'主 Q','[B, S, 64, 128]');
@@ -714,10 +714,10 @@
         ['lm','LM Head','6144 → 200064'],['sample','Top-p Sampling','τ = 1 · p = 0.95'],[null,'Next Token ID','[B]']],340,52);
     }else if(view==='draft'){
       H=613;
-      n('tap',179,63,'Feature Taps','L3 / 17 / 31 / 45 / 59',238);
+      n('tap',179,63,'主干取样 · 5 层',draft.dspark_target_layer_ids.map(j=>'L'+j).join(' '),282);
       n('noise',501,63,'Draft Queries','1 seed + 6 masks',238);
       arc(179,92,303,155);arc(501,92,377,155);
-      n('draftblock',340,184,'DSpark Blocks ×5','SWA 4096 · Dense FFN',252);
+      n('draftblock',340,184,'DSpark × 5','SWA 4096 · 稠密前馈',252);
       line(340,213,271);n('markov',340,300,'Markov Head','rank 256',252);
       line(340,329,387);n('confidence',340,416,'Confidence Head','6400 → 1',252);
       line(340,445,503);n('verify',340,532,'Target Verification','最多 7 枚候选',252);
@@ -727,7 +727,7 @@
       mark(594,416,'草稿分布','pink');
       mark(416,242,'[B, 7, V]');mark(414,474,'置信度');
     }else if(view==='draftLayer'){
-      chain([[null,'Draft Queries','[B, 7, 6144]'],['draftatt','Sliding Attention','window 4096 · + residual'],
+      chain([[null,'Draft Queries','[B, 7, 6144]'],['draftatt','滑窗注意力','窗口 4096 · 残差写回'],
         ['draftff','Dense SwiGLU-OAI','12288 · + residual'],['draftlm','Norm + LM Head','6144 → 200064'],
         [null,'Base Logits','[B, 7, 200064]']],340,55,264);
       groups.push([183,111,314,228,'DSpark  ×5']);
@@ -748,6 +748,21 @@
     num_experts_per_tok:'K',rms_norm_eps:'ε',vocab_size:'V',sparse_block_size:'C',sparse_topk_blocks:'J',
     sparse_num_index_heads:'G',sparse_index_dim:'D'};
   registerModel({
+    highlights:[['MSA 选块','indexer','pick',3],['前馈切换','layer','attention',3],['DSpark','draft','tap',3]],
+    guide(view,i){
+      if(view==='layer')return layerGuide(view,[[2,'稠密'],[3,'MoE'],[17,'取样'],[59,'末层']],
+        '每层都用 MSA。'+(i<3?'此层运行稠密前馈。':'此层选 4 个路由专家，另有 1 个共享专家。')+(layers[i].flag?'此处还会取样给 DSpark。':''));
+    },
+    examples:{indexer:{
+      label:'位置 t',min:0,max:tc.max_position_embeddings-1,initial:8194,
+      presets:[[2,'首块'],[2047,'满预算'],[8194,'跨块']],
+      run(t){
+        const b=Math.floor(t/128),keep=Math.min(b,15),tail=t%128+1,count=keep*128+tail;
+        return {mask:{label:'当前块',count:128,used:tail},note:'从 0 编号。当前块占用 1 个名额，每组读取 '+keep+' × 128 + '+tail+' = '+fmt(count)+' 个位置。',
+          sub:{imask:'本块 '+tail+' / 128 位',imax:fmt(b)+' 历史块 + 本块',pick:'历史 '+keep+' 块 + 本块'},
+          rows:[['查询位置 t',fmt(t)],['当前块编号',fmt(b)],['每组可见位置',fmt(count)]]};
+      }
+    }},
     series:'MiniMax',released:'2026-10-19',
     id:'minimax-m3.1-flash', name:'MiniMax-M3.1-Flash', logo:'minimax',
     summary:'428B · 全层 MSA · 多模态',

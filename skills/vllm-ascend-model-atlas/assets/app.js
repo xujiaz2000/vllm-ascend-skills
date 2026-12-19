@@ -9,6 +9,7 @@ const mast=$('#mast'),nav=$('#nav'),main=$('#workspace'),world=$('#world'),viewp
 let model,layers,views,startNode,catalog,makeGraph,symbols,configFields,navEntries,searchIndex,files;
 let view='overview',selected,tab=0,layer=0,expert=0,vision=0;
 let mods,graph,scale=1,x=0,y=0,fitScale=1,manual=false,drag=null,notice;
+let sample=null,example=null;
 let tour=null,timer,openGroups,configGroup='全部',modalKind='',searchItems=[],choice=0;
 let allKeys,filteredKeys=[];
 const memories=new Map();
@@ -28,6 +29,7 @@ function routeParams(){
     if(model.stepNumbers)p.set('step',layer+1);
     else p.set('layer',layer);
   }
+  if(sample!=null)p.set('example',sample);
   if(tab)p.set('tab',tab);
   if(expert)p.set('expert',expert);
   if(vision)p.set('vit',vision);
@@ -61,6 +63,7 @@ function readURL(){
   expert=bounded(p.get('expert'),(model.expertCount||1)-1);
   vision=bounded(p.get('vit'),(model.visionCount||1)-1);
   selected=p.get('op');tab=bounded(p.get('tab'),3);
+  sample=exampleValue(p.get('example'));
   render();centerCurrent();
   if((isMobile()||main.classList.contains('focused'))&&tab)detailMode();
 }
@@ -307,16 +310,54 @@ function navigation(){
   $('.nav-scroll').scrollTop=prev;
 }
 function currentControl(){
-  return model.viewControls?.find(group=>group.options.some(o=>o.view===view));
+  return model.guide?.(view,layer)||model.viewControls?.find(group=>group.options.some(o=>o.view===view));
+}
+function highlights(){
+  if(view!=='overview'||!model.highlights?.length)return '';
+  return `<nav class="read-links" aria-label="架构看点">${model.highlights.map(([name],i)=>
+    `<button ${act('landmark',i)}>${esc(name)}${icon('right',14)}</button>`).join('')}</nav>`;
+}
+function exampleValue(value){
+  const e=model.examples?.[view];
+  if(!e)return null;
+  return value!=null&&/^\d+$/.test(String(value))&&Number(value)>=e.min&&Number(value)<=e.max?Number(value):e.initial;
+}
+
+function visibleSlots(){
+  const mask=example.mask;
+  if(!mask)return '';
+  const {count,used,label}=mask;
+  const cells=Array.from({length:count},(_,i)=>i<used?'<i class="visible"></i>':'<i></i>').join('');
+  return `<div class="slot-mask"><span>${esc(label)}</span><span class="slot-cells" style="--cols:${Math.min(32,count)}" aria-hidden="true">${cells}</span><span>可见 ${used} / ${count}</span></div>`;
+}
+function exampleControls(){
+  const e=model.examples[view];
+  return `<form class="example-controls" id="example-form">
+    <label>${esc(e.label)}<input id="example-number" type="number" step="1" inputmode="numeric" required
+      min="${e.min}" max="${e.max}" value="${sample}" aria-label="${esc(e.label)}"></label>
+    <button type="submit" class="apply-example">计算</button>
+    <div role="group" aria-label="示例值">${e.presets.map(([value,name])=>
+      `<button type="button" ${act('example',value)} aria-pressed="${value===sample}" title="${esc(e.label)} = ${fmt(value)}">${esc(name)}</button>`).join('')}</div>
+    ${visibleSlots()}
+    <output aria-live="polite" for="example-number">${esc(example.note)}</output>
+  </form>`;
+}
+function setExample(value){
+  if(!model.examples?.[view])return;
+  stopTour();
+  sample=exampleValue(value);
+  render();
+  (bar.querySelector('[data-do="example"][aria-pressed="true"]')||$('#example-number'))?.focus({preventScroll:true});
 }
 function viewControls(){
+  if(example)return exampleControls();
   const group=currentControl();
   if(!group)return '';
   const buttons=group.options.map(({label,caption,view:id,layer:i},index)=>{
     const active=view===id&&(i==null||i===layer);
     return `<button ${act('variant',index)} aria-pressed="${active}">${esc(label)}${caption?` <span>${esc(caption)}</span>`:''}</button>`;
   });
-  return `<div class="view-options" role="group" aria-label="${esc(group.label)}">${buttons.join('')}</div>`;
+  return `<div class="view-options" role="group" aria-label="${esc(group.label)}">${buttons.join('')}</div>${group.note?`<div class="path-note" role="status">${esc(group.note)}</div>`:''}`;
 }
 function toolbar(){
   const up=view==='overview'?'':model.route(view,layer)[0];
@@ -331,12 +372,19 @@ function toolbar(){
   const name=model.headerTitle?.(view,layer)||views[view];
   bar.innerHTML=`${tool('nav','打开目录','panel','nav-open')}
     <div class="crumb">${up?`<button ${act('up',up,'back')} title="返回${esc(views[up])}">${icon('left',17)}<span>${up===model.entry?'层结构':esc(views[up])}</span></button><i>/</i>`:icon('graph',19)}<h1>${esc(name)}</h1></div>
-    ${choose}${isLayer()?`<button class="mode ${l.color}" data-do="schedule">${esc(l.mode)}</button>`:''}
+    ${highlights()}${choose}${isLayer()?`<button class="mode ${l.color}" data-do="schedule">${esc(l.mode)}</button>`:''}
     <div class="bar-actions"><button data-do="play" class="demo" title="逐步演示数据流">${icon('play',14)}<span>数据流演示</span></button>${tool('focus','专注模式','focus','focusbtn')}${tool('restore','退出专注模式','shrink','restorebtn')}</div>${viewControls()}`;
 }
 function draw(){
   const narrow=viewport.clientWidth<560;
   graph=makeGraph(view,layer,narrow);
+  if(example){
+    for(const n of graph.nodes){
+      if(n.id&&example.sub[n.id]!=null)n.sub=example.sub[n.id];
+    }
+    if(example.first)Object.assign(graph.nodes[0],example.first);
+    if(example.last)Object.assign(graph.nodes.at(-1),example.last);
+  }
   if(narrow&&view!=='overview'&&!graph.edges.some(e=>e.t)){
     // Preserve connector endpoints while giving tall phone screens larger tap targets.
     const k=Math.min(1.35,(viewport.clientHeight-62)*graph.W/Math.max(1,viewport.clientWidth*graph.H));
@@ -352,7 +400,7 @@ function draw(){
   world.style.width=W+'px'; world.style.height=H+'px';world.className='view-'+view;
   const edgeColors=['','shared','skip','draft'];
   const svg=`<svg width="${W}" height="${H}" class="wires" aria-hidden="true"><defs>${edgeColors.map(k=>`<marker id="end${k}" viewBox="0 0 9 9" markerWidth="7" markerHeight="7" refX="8" refY="4.5" orient="auto"><path class="tip ${k}" d="M0 0 9 4.5 0 9 L2 4.5Z"/></marker>`).join('')}</defs>
-    ${edges.map(e=>`<path class="edge ${e.kind}" d="${e.d}" transform="${e.t||''}" marker-end="url(#end${e.kind})"/>`).join('')}</svg>`;
+    ${edges.map(e=>`<path class="edge ${e.kind}" d="${e.d}" transform="${e.t||''}" marker-end="${e.marker===false?'none':'url(#end'+e.kind+')'}"/>`).join('')}</svg>`;
   const bodies=nodes.map(({x,y,h,w,id,label,sub,kind,extra,segments})=>{
     const data=mods[id],tag=id?'button':'div';
     const content=kind==='main'?art(data.art||id,data.tone,id):data?icon(data.ic,23):'';
@@ -364,7 +412,13 @@ function draw(){
   }).join('');
   world.innerHTML=groups.map(([a,b,w,h,title])=>`<div class="outline" style="left:${a}px;top:${b}px;width:${w}px;height:${h}px"><span>${title}</span></div>`).join('')+svg+bodies+labels.map(m=>`<span class="edge-label ${m.tone}" style="left:${m.x}px;top:${m.y}px">${m.text}</span>`).join('');
   $('#zoom').innerHTML=tool('minus','缩小','minus')+'<button id="percent" data-do="fit" title="自适应画布"></button>'+tool('plus','放大','plus')+'<i></i>'+tool('fit','重置视图','fit');
-  $('#key').innerHTML=view==='overview'?'<span><b></b>数据流</span><span><b></b>'+esc(model.legend||'跨层连接')+'</span>':'<span><b></b>张量</span><span><b></b>外部输入 / 复用</span>';
+  const shared=edges.some(e=>e.kind==='shared'),draft=edges.some(e=>e.kind==='draft');
+  const keys=[['',view==='overview'?'数据流':'张量']];
+  if(shared)keys.push(['reuse',view==='overview'?model.legend||'跨层连接':'外部输入 / 复用']);
+  else if(view!=='overview'&&nodes.some(n=>n.kind==='external'))keys.push(['external-key','外部输入']);
+  if(draft)keys.push(['draft-key','草稿分支']);
+  if(edges.some(e=>e.kind==='skip')&&!shared&&!draft)keys.push(['skip-key','旁路']);
+  $('#key').innerHTML=keys.map(([cls,name])=>'<span class="'+cls+'"><b></b>'+esc(name)+'</span>').join('');
   manual=false;fit();
 }
 function transform(){
@@ -381,7 +435,7 @@ function fit(force=false){
   const w=viewport.clientWidth,h=viewport.clientHeight-54,overview=view==='overview';
   const pad=model.pad||{};
   fitScale=Math.min((w-10)/(graph.W-(pad[view]||0)),(h-10)/graph.H,overview?1.35:1.24);
-  scale=Math.max(fitScale,w<560?Math.min(.6,fitScale):overview?.72:.64);
+  scale=(w<560||currentControl()||example)?fitScale:Math.max(fitScale,overview?.72:.64);
   x=(w-graph.W*scale)/2;
   y=Math.max(10,(h-graph.H*scale)/2+5);
   if(force&&fitScale<scale){scale=fitScale;x=(w-graph.W*scale)/2;y=(h-graph.H*scale)/2;}
@@ -413,6 +467,15 @@ function highlight(){
 
 function render(){
   mods=catalog(layer,expert,vision,view);
+  sample=exampleValue(sample);
+  example=sample==null?null:model.examples[view].run(sample,layer);
+  if(example){
+    for(const id of Object.keys(example.sub)){
+      const m=mods[id];
+      m.rows=[...example.rows,...m.rows];
+      m.desc=m.desc+' '+example.note;
+    }
+  }
   toolbar();draw();
   if(!graph.nodes.some(n=>n.id&&n.id===selected))selected=startNode[view];
   unfold();navigation();highlight();inspector();updateURL();
@@ -420,6 +483,7 @@ function render(){
 function go(next,id='',newLayer=layer,keepTab=false){
   stopTour();dismiss();
   layer=model.resolveLayer(next,newLayer);
+  if(view!==next)sample=null;
   view=next;selected=id||startNode[view];if(!keepTab)tab=0;
   render();
   if(id||!['overview',model.entry].includes(view))centerCurrent();
@@ -468,7 +532,14 @@ function distribution(m){
   const list=layers.slice(from,to+1);
   const n=list.length;
   if(!n)return '';
-  const ticks=m.ticks||[...new Set(Array.from({length:Math.min(5,Math.ceil(n/4)+1)},(_,i)=>from+Math.round((n-1)*i/Math.min(4,Math.ceil(n/4)))))];
+  const candidates=m.ticks||[...new Set(Array.from({length:Math.min(5,Math.ceil(n/4)+1)},(_,i)=>from+Math.round((n-1)*i/Math.min(4,Math.ceil(n/4)))))];
+  // Keep both end labels. Sparse anchor ticks must not collide on narrow sidebars.
+  const spacing=Math.max(1,Math.ceil(n/7)),ticks=[];
+  for(const i of candidates){
+    if(i<from||i>to||ticks.length&&i-ticks.at(-1)<spacing)continue;
+    if(i===to||to-i>=spacing)ticks.push(i);
+  }
+  if(!ticks.length)ticks.push(from);
   const label=i=>level(i).split(/[ ·]/)[0];
   return `<div class="distribution">
     <div class="section-title">${m.rangeTitle||'层分布'} <button class="minor" data-do="schedule">调度表 ${icon('table',15)}</button></div>
@@ -654,11 +725,13 @@ function searchResults(s=''){
   searchIndex??=buildSearch();
   const q=s.trim().toLowerCase();
   const matches=a=>(a.title+' '+a.sub+' '+(a.terms||'')).toLowerCase().includes(q);
+  const routes=(model.highlights||[]).filter(([name])=>q&&name.toLowerCase().includes(q))
+    .map(([title,id,node,i])=>({title,ic:'graph',sub:'架构看点 · '+views[id],dest:[id,node,i??model.defaultLayer]}));
   const direct=searchIndex.filter(a=>a.title.toLowerCase().includes(q));
   const ll=layers.map(p=>({title:level(p.id),sub:p.mode+(p.note?' · '+p.note:''),dest:layerTarget(p.id),ic:'layers'})).filter(matches);
   const fields=configFields.filter(([k])=>k.toLowerCase().includes(q)).map(([k,v])=>({title:k,sub:v,ic:'settings',key:k}));
   const exact=x=>x.title.toLowerCase().split(' · ')[0]===q;
-  searchItems=[...ll.filter(exact),...direct,...fields,...ll.filter(x=>!exact(x)),...searchIndex.filter(a=>matches(a)&&!direct.includes(a))];
+  searchItems=[...ll.filter(exact),...routes,...direct,...fields,...ll.filter(x=>!exact(x)),...searchIndex.filter(a=>matches(a)&&!direct.includes(a))];
   if(!q)searchItems=direct;
   choice=0;
   $('#results').innerHTML=searchItems.map((a,i)=>`<button ${act('result',i,'hit '+(!i?'chosen':''))}>${icon(a.ic)}<span>${esc(a.title)}<small>${esc(a.sub)}</small></span>${icon('right',15)}</button>`).join('')||'<p class="empty">未找到匹配项。试试层号、模块名或参数名。</p>';
@@ -706,10 +779,15 @@ const actions={
 
   layer:i=>{closeModal();go(...layerTarget(+i))},
   source:i=>go(...mods[selected].sources[i].slice(1)),
+  landmark:i=>{
+    const dest=model.highlights?.[+i];
+    if(dest)go(...dest.slice(1));
+  },
+  example:setExample,
   variant:i=>{
     const option=currentControl()?.options[+i];
     if(!option)return;
-    go(option.view,selected,option.layer??layer,true);
+    go(option.view,option.node||selected,option.layer??layer,true);
     bar.querySelector('[data-do="variant"][aria-pressed="true"]')?.focus({preventScroll:true});
   },
   nextLayer:()=>layerStep(1),prevLayer:()=>layerStep(-1),
@@ -735,6 +813,10 @@ document.addEventListener('click',e=>{
   actions[op]?.(b.dataset.val||'');
 });
 world.addEventListener('dblclick',e=>{if(e.target.closest('button'))expand();else fit(true)});
+document.addEventListener('submit',e=>{
+  if(e.target.id!=='example-form')return;
+  e.preventDefault();setExample($('#example-number').value);
+});
 document.addEventListener('change',e=>{
   const el=e.target;
   if(el.id==='shardPicker'||el.id==='dtypePicker')findWeights();

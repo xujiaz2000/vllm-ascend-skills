@@ -604,6 +604,9 @@
         [tx`Z=\mathcal N_{\rm out}(r+\mathrm{FFN}(\mathcal N_f(r)))W_{\rm lm}^{\top}`,'图中展示可在参考实现核实的单组预测，不推断三组一定串行执行。'],
         [src('mtp',134,142,'vLLM · MTP 输出','out = final_norm(r + mlp(pre_mlp_norm(r)))'),src('mtp',214,220,'预测分数','z = logits_processor(lm_head, out)')],
         ['pre_mlp_layernorm.weight','mlp.gate_proj.weight','mlp.up_proj.weight','mlp.down_proj.weight','final_layernorm.weight'].map(wp),mtpLinks);
+      if(layers[i].tap){
+        result.kernel.sources=[...(result.kernel.sources||[]),['DFlash 取样','draft','tap',i]];
+      }
       return result;
 
     }
@@ -621,16 +624,16 @@
         main('audio',565,51,205,76,'音频输入','Audio RVQ');
         main('fuse',340,168,304,74,'多模态融合','Embedding Fusion');
         main('front',340,294,338,86,'稠密首层','Global + Dense','L0');
-        main('decoder',340,427,338,88,'混合专家主干','SWA / GA + MoE','×'+(L-1));
+        main('decoder',340,427,338,88,'混合专家主干',(L-ga.length)+' SWA + '+(ga.length-1)+' GA','×'+(L-1));
         main('out',182,563,235,80,'输出头','LM Head');
         main('draft',498,563,244,80,'推测解码','DFlash','×5');
         arc(115,89,262,131);line(340,89,131);arc(565,89,418,131);
         line(340,205,251);line(340,337,383);
         mark(408,228,`[B, S, ${H}]`);mark(409,360,`[B, S, ${H}]`);
-        arc(305,471,182,523);mark(210,481,'最终特征');
+        arc(305,471,182,523);mark(233,497,'最终特征');
         path('M509 294 H563 Q575 294 575 306 V523','shared');
         path('M509 427 H575','shared');
-        mark(575,480,'五层特征','blue');
+        mark(575,495,'五层特征','blue');
         path('M299.5 563H376','draft');mark(337,546,'锚点','pink');
         if(mobile){
           for(const b of nodes){b.y*=1.35;b.h*=1.35}
@@ -737,7 +740,7 @@
           ['sample','Token 选择','Greedy / Sampling'],[null,'Next Token','[B]']],50);
       }else if(view==='draft'){
         height=560;
-        n('tap',174,60,'五层特征',taps.map(k=>'L'+k).join(' '),266);
+        n('tap',174,60,'主干取样 · 5 层',taps.map(k=>'L'+k).join(' '),266);
         n('noise',506,60,'草稿块','1 seed + 7 masks',246);
         arc(174,89,300,160);arc(506,89,380,160);
         n('draftblock',340,189,'DFlash × 5','SWA · 1024',252);
@@ -774,6 +777,14 @@
       v_head_dim:'Dᵥ',sliding_window:'W','vision_config.hidden_size':'I','vision_config.intermediate_size':'J',
       'audio_config.input_local_dim':'Dₐ','dflash.block_size':'Q'};
     registerModel({
+      highlights:[['滑窗与全局','attention','kernel',1],['五层取样','draft','tap',1],['音频编码','audio','audlocal',1]],
+      guide(view,i){
+        const l=layers[i];
+        if(view==='layer'||view==='attention'||view==='project'||view==='scores'){
+          return layerGuide(view,[[0,'首层 GA'],[1,'SWA'],[ga[1],'GA'],[ga.at(-1),'末层 GA']],
+            'L'+i+' · '+N+' 个查询头 / '+l.g+' 个 KV 头 · '+(l.sw?'最近 128 个位置':'完整因果前缀')+(l.tap?' · DFlash 取样层':'')+'。');
+        }
+      },
       series:'MiMo',released:'2026-09-22',
       id:name.toLowerCase(),name,logo:'mimo',
       summary:`${params} · ${L} 层混合注意力 · 全模态`,

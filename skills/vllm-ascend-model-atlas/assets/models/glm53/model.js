@@ -42,10 +42,12 @@
     const language=flash?ref('model',1386,1480):ref('model',173,229);
     const hc=ref('model',728,800);
     const ka=ref('kda',411,563);
+    let lastSource=null;
     const layers=Array.from({length:L},(_,i)=>{
       const linear=flash&&tc.layer_types[i]==='linear_attention';
       const dense=tc.mlp_layer_types[i]==='dense',own=!linear&&tc.indexer_types[i]==='full';
-      const origin=linear?null:own?i:2+4*Math.floor((i-2)/4);
+      if(own)lastSource=i;
+      const origin=linear?null:lastSource;
       const mode=linear?'KDA':flash?'DSA':own?'建索引':'复用';
       const color=linear?'teal':flash?'purple':own?'blue':'mint';
       const how=linear?'递归状态':flash?'IndexPool ×4':own?'本层计算':'复用 L'+origin;
@@ -143,11 +145,11 @@
         '层号~L0 – L2|注意力~'+(flash?'KDA':'DSA')+'|前馈宽度~12,288',state,state,t`X_3=(B_2\circ B_1\circ B_0)(X_0)`,
         'Bᵢ 表示第 i 个解码层。','for block in layers[:3]:\n    x = block(x)',dec,{art:'encoder',range:[0,2],open:'layer',openLayer:0});
       def('trunk',flash?'混合注意力主干':'稀疏解码主干',flash?'KDA + DSA':'DSA + MoE','purple','layers',
-        summary+' 前三层使用稠密前馈，L3 起每个位置激活 8 个路由专家和 1 个共享专家。',
+        '主干由 3 层稠密前馈和 '+(L-3)+' 层混合专家组成，每层先算注意力，再算前馈。'+summary,
         '层数~'+L+'|隐藏宽度~'+fmt(H)+'|稠密层 / 专家层~3 / '+(L-3)+'|'+routeName,state,state,
         flash?t`\mathcal D=\{3,7,\dots,43\},\quad 45=34+11`:t`\mathcal I=\{0,1\}\cup\{2+4j:0\le j\le18\}`,
         flash?'D 表示执行 DSA 的层号。最后的 L44 单独执行 KDA。':'I 表示有索引器的主干层。其余层复用最近的一组下标。',summaryCode,dec,
-        {art:'decoder',range:[0,L-1],open:'layer',openLayer:3,ticks:flash?[0,3,15,31,44]:[0,2,26,50,77],
+        {art:'decoder',range:[0,L-1],open:'layer',openLayer:3,openLabel:'查看 L3 的层内计算',ticks:flash?[0,3,15,31,44]:[0,2,26,50,77],
           sources:flash?[['L3 · 首次 DSA','dsa','select',3],['L44 · 尾层 KDA','kda','memory',44]]:[['L2 · 建立索引','index','indices',2],['L3 · 复用下标','index','reuse',3]],links:[cfg,repo]});
       def('experts','混合专家层','MoE Layers','purple','graph','从 L3 开始，所有前馈子层都改用稀疏专家。'+(flash?'第一层专家块配合 DSA，其余按 KDA 和 DSA 的调度交替执行。':'L3、L4、L5 的稀疏注意力共享 L2 的候选下标，前馈专家仍然逐层独立。'),
         '层数~'+(L-3)+'|'+routeName,state,state,t`X_L=(B_{L-1}\circ\cdots\circ B_3)(X_3)`,
@@ -361,7 +363,7 @@
         def('pooling','四键合一','Weighted Pool','mint','layers','沿池内位置做 Softmax，再对四个原始索引键逐通道求加权和。','压缩比~4 → 1|保留通道~128','槽位打分~B O 4 J|完整键组~B O 4 J',pooled,t`\alpha_{g,:,d}=\operatorname{softmax}_r(u_{g,:,d}),\quad \bar k_{g,d}=\sum_r\alpha_{g,r,d} k^I_{4g+r,d}`,'压缩只影响检索阶段。','pooled = sum(softmax(score, dim=-2)*groups, dim=-2)',ref('pool',141,231));
         def('poolPick','检索完整池','Pool Top-k','mint','search','对完整池的压缩键打分。2,048 个位置的预算对应最多 512 个池。','整池预算~512|池宽~4',pooled+'|查询~B S I J','池编号~B S ≤512',
           t`\mathcal G_t=\operatorname{TopK}(s,\min(512,\lfloor T/4\rfloor))`,'按当前查询的因果前缀截断。','pools = topk(score(q, pooled), min(512,T//4))',ref('topk',413,430));
-        def('tail','补齐尾部','Expand + Tail','blue','layers','展开选中池的 4 个位置，同时加入未满池的可见尾段。例如 T=2,053 时，历史五百一十二个池加一个尾部位置，共 2,049 个候选。',
+        def('tail','补齐尾部','Expand + Tail','blue','layers','展开选中池的 4 个位置，同时加入未满池的可见尾段。',
           '完整池位置~≤2,048|尾部~0 – 3|总上限~2,051','池编号~B S ≤512|可见长度~B S','候选下标~B S K',
           t`\mathcal I_t=\{4g+r\mid g\in\mathcal G_t,0\le r<4\}\cup[4\lfloor T/4\rfloor,T)`,
           '按零基 token 编号表示。','ids = [4*g+r for g in pools for r in range(4)]\nids.extend(range((T//4)*4, T))',ref('pool',797,852));
@@ -426,16 +428,21 @@
             node('embed',320,151,304,68,'文本嵌入','154,880 × 6,144','main');
             line(320,82,117);
           }
-          node('trunk',320,261,356,78,flash?'混合注意力主干':'稀疏解码主干',flash?'34 KDA + 11 DSA':'DSA · 21 组索引','main','×'+L);
-          line(320,185,222);
-          node('warm',163,386,273,76,'稠密前馈层','L0 – 2','main','×3');
-          node('experts',477,386,274,76,'混合专家层','L3 – '+(L-1),'main','×'+(L-3));
-          node('out',163,517,273,74,'输出头','Norm + LM Head','main');
-          node('draft',477,517,274,74,'多词预测','MTP · L'+L,'main','×1');
-          arc(320,300,163,348);path('M299.5 386H340');
-          arc(454,424,163,480);line(492,424,480,'draft');
-          mark(516,451,'草稿','pink');
-          return stretch(640,578);
+          // The schedule describes the two ranges. Only those ranges execute.
+          node('warm',175,273,294,80,'稠密前馈层','L0 – 2 · '+(flash?'KDA':'DSA'),'main','×3');
+          node('experts',175,405,294,80,'混合专家层','L3 – '+(L-1),'main','×'+(L-3));
+          n('trunk',495,339,'主干共 '+L+' 层',flash?'34 KDA + 11 DSA':'21 建索引 · 57 复用',252,94);
+          node('out',163,546,273,74,'输出头','Norm + LM Head','main');
+          node('draft',477,546,274,74,'多词预测','MTP · L'+L,'main','×1');
+          arc(320,185,175,233);line(175,313,365);
+          path('M322 273H335Q345 273 345 283V395Q345 405 335 405H322','shared');
+          path('M345 339H369','shared');
+          edges.at(-1).marker=edges.at(-2).marker=false;
+          mark(494,268,'层级分布','blue');
+          arc(154,445,163,509);arc(217,445,477,509,'draft');
+          mark(359,477,'末层特征','pink');
+          path('M299.5 546H340','draft');
+          return stretch(640,600);
         }
         case 'input':return flash?flow([
           [['text','文本分词','Token ID'],[null,'图像与视频','Visual Inputs']],
@@ -501,6 +508,28 @@
       }
     }
     registerModel({
+      highlights:flash?[['混合主干','layer','attention',3],['四键池化','pool','tail',3],['四流 mHC','mhc','balance',3]]:
+        [['索引复用','index','reuse',3],['注意力','dsa','select',2],['前馈切换','layer','ffn',3]],
+      guide(view,i){
+        const l=layers[i];
+        if(flash&&view==='layer')return layerGuide(view,[[2,'KDA'],[3,'DSA'],[4,'KDA'],[43,'DSA'],[44,'尾层']],
+          (l.linear?'KDA 更新递推状态':'DSA 通过 IndexPool 检索本层 KV')+'，随后运行'+(l.dense?'稠密前馈':'混合专家')+'。两步都使用四流 mHC。');
+        if(!flash&&['layer','dsa','index'].includes(view)){
+          const base=Math.min(L-8,2+8*Math.max(0,Math.floor((i-2)/8)));
+          const steps=[base,base+1,base+3,base+4].map(j=>[j,layers[j].mode]);
+          return layerGuide(view,steps,'L'+i+(l.own?' 自行计算 Top-k':' 复用 L'+l.origin+' 的位置下标')+'，读取 L'+i+' 自己的 KV。前馈使用'+(l.dense?'稠密层':'MoE')+'。');
+        }
+      },
+      examples:flash?{pool:{
+        label:'可见长度 T',min:1,max:tc.max_position_embeddings,initial:2053,
+        presets:[[7,'短序列'],[2048,'满预算'],[2053,'有尾段']],
+        run(T){
+          const complete=Math.floor(T/4),keep=Math.min(512,complete),tail=T%4,total=keep*4+tail;
+          return {mask:{label:'未满池',count:4,used:tail},note:'T = '+fmt(T)+' · 按通道加权池化只用于检索，展开后回读 '+fmt(total)+' 个原始 KV 位置。',
+            sub:{pooling:fmt(complete)+' 个整池 + '+tail+' 位',poolPick:'入选 '+keep+' 个完整池',tail:keep+' × 4 + '+tail+' = '+fmt(total)},
+            rows:[['可见长度 T',fmt(T)],['选中整池 / 尾部',keep+' / '+tail+' 位']],last:{sub:'K = '+fmt(total)}};
+        }
+      }}:{},
       series:'GLM',released:flash?'2026-08-26':'2026-08-14',
       id,name,logo:'glm',summary:flash?'320B · KDA + DSA · 多模态':'744B · 共享索引 DSA · 文本',
       about:`智谱 ${name} · 检查点 ${sha.slice(0,7)}。主干从 L0 开始，额外的 L${L} 用于 MTP。已比对官方索引与 ${weights.files.length} 个分片头，收录 ${fmt(count)} 个张量条目。展示参数规模采用智谱公布口径。代码为计算步骤简化示例，可跳转固定版本 vLLM 对照。`,
@@ -521,7 +550,7 @@
       bands:[{name:'稠密前馈 · L0–2',from:0,to:2},{name:'混合专家 · L3–'+(L-1),from:3,to:L-1}],
       scheduleTitle:'主干层级调度表',scheduleColumns:['注意力','选位来源','状态 / KV','前馈'],
       scheduleDescription:(flash?'四层一组，先连续三层 KDA，再做一层带 IndexPool 的 DSA。L44 为额外一层 KDA。':'前两层分别建立索引，L2 起每四层一组，组内只共享下标。')+' 每一行对应检查点中的同号层。MTP 位于调度表外。',
-      legend:'草稿分支',codeVersion:'vLLM · '+rev.slice(0,7),codeNote:'伪代码省略了张量并行、算子融合和存储布局转换。点击文件行号可查看对应版本的参考实现。',
+      legend:'层级分布',codeVersion:'vLLM · '+rev.slice(0,7),codeNote:'伪代码省略了张量并行、算子融合和存储布局转换。点击文件行号可查看对应版本的参考实现。',
     });
   }
 })();

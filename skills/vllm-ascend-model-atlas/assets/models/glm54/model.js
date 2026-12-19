@@ -444,14 +444,14 @@ return sample(top_p(p, threshold=0.95))`,{links:[docs,api]});
       node('vision',475,50,232,74,'视觉输入','ViT · 24 层','main');
       node('fuse',330,154,288,66,'输入嵌入','Input Embedding','main');
       node('prelude',330,258,330,70,'前段','Prelude · L1 – 26','main','×26');
-      node('loop',330,373,350,80,'共享循环块','Loop · L27 – 54','main','×2');
+      node('loop',330,373,350,80,'共享循环块','L27 – 54 · 28 层','main','×2');
       node('coda',330,488,330,70,'后段','Coda · L55 – 78','main','×24');
       node('out',330,594,306,72,'文本输出','RMSNorm + LM Head','main');
       arc(185,87,301,121);arc(475,87,359,121);
       line(330,187,223);line(330,293,333);line(330,413,453);line(330,523,558);
       mark(369,313,'x₀');mark(369,433,'x₂');
       path('M505 394H576Q588 394 588 382V364Q588 352 576 352H505','shared');
-      mark(588,373,'x₁ + KV','blue');
+      mark(566,373,'x₁ + 缓存','blue');
     }else if(view==='input'){
       H=545;
       tensor(177,54,'文本 token','[B, U]',238);
@@ -587,6 +587,16 @@ return sample(top_p(p, threshold=0.95))`,{links:[docs,api]});
   }
 
   registerModel({
+    highlights:[['两轮循环','loop','pass1',26],['同层两轮','layer','attention',27],['双库注意力','cache','prefix',55]],
+    guide(view,i){
+      const s=layers[i];
+      if(!['layer','index','attention'].includes(view))return;
+      const note='第 '+(i+1)+' / 106 步 · '+s.name+' L'+s.l+' · '+s.note+'。';
+      if(s.p===1||s.p===2){
+        return layerGuide(view,[s.l-1,s.l+27].map(j=>[j,'第 '+(j+1)+' 步',view,null,layers[j].label]),note,'同一物理层的两轮计算');
+      }
+      return layerGuide(view,[25,26,54,82].map(j=>[j,layers[j].name,view,null,'L'+layers[j].l]),note);
+    },
     series:'GLM',released:'2026-11-23',
     id:'glm-5.4',name:'GLM-5.4',logo:'glm',
     summary:'约 750B · Loop Transformer · 多模态',

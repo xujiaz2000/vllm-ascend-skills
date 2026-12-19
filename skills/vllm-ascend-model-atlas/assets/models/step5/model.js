@@ -262,12 +262,12 @@
         '位置从零开始。当前块单独加入，不占用历史名额。',
         'history = topk(scores[:, :p//8], k=min(512, p//8))\npositions = expand(history) + current_prefix(p)',['k',924,980],
         {open:'blocks',links:[['选块内核',ref('k',924,1059)],['昇腾解码',ref('s',718,773)],['昇腾预填充',ref('s',839,905)]]});
-      sp('top','历史块 Top-512','History Selection','位置 p 之前共有 ⌊p/8⌋ 个完整块。每组在自己的评分中选块，候选不足 512 时全部保留。',
-        'p = 8,194~1,024 个历史块|入选~512 块 / 组|展开后~4,096 位',scores,pointers,top,
+      sp('top','历史块 Top-512','History Selection','在位置 p，当前块前有 ⌊p/8⌋ 个完整历史块。每组在自己的评分中选块，候选不足 512 时全部保留。',
+        '块长~8 位|入选上限~512 块 / 组|展开上限~4,096 位',scores,pointers,top,
         '历史只有三个块时自然保留三个。刚开始的第一个块无需查历史。',
         'C = p // 8\nids = topk(scores[:, :C], min(C, 512))',['k',924,980]);
-      sp('current','补入当前块前缀','Causal Tail','在位置 8,194，当前块从 8,192 开始。可以读取 8,192、8,193 和 8,194，剩下五个未来位置被屏蔽。',
-        '当前位置~8,194 · 从 0 起|可见前缀~3 位|每组总计~4,099 位',pointers+'|当前位置~1','各组位置~G P',
+      sp('current','补入当前块前缀','Causal Tail','当前块从 8⌊p/8⌋ 开始，只能看到从块首到当前位置 p 的前缀。未来位置被屏蔽。',
+        '位置编号~从 0 开始|前缀长度~1 – 8 位|每组上限~4,104 位',pointers+'|当前位置~1','各组位置~G P',
         t`\begin{aligned}K&=\min(512,\lfloor p/8\rfloor)\\P&=8K+(p\bmod8)+1\end{aligned}`,'每组最多读取 4,104 位。第一块内的位置只看该块已出现的前缀。',
         'start = 8 * (p // 8)\npositions = expand_blocks(ids, 8) + range(start, p + 1)',['k',953,1059]);
       sp('gather','按块号取原始 KV','Token Gather','每个块号先换成八个连续的词元位置。例如块 17 对应 136 至 143。随后按组从原缓存读取键值。',
@@ -393,7 +393,7 @@
       return finish(w,98+(grid.length-1)*pitch);
     };
     const x=[null,'隐藏状态','[T, 4,096]'],y=[null,'分支输出','[T, 4,096]'];
-    const qkv=['projections','分组查询投影','64 Q · 4 KV · 192 维'];
+    const qkv=['projections','QKV 投影','64 Q · 4 KV · 192 维'];
     const rot=['rotate','旋转位置编码','RoPE · '+l.rotation+' / 192 维'];
     const gateRow=['gate','逐头门控','64 × Sigmoid'],proj=['oproj','输出投影','12,288 → 4,096'];
     switch(view){
@@ -409,6 +409,7 @@
         path('M284 486H332','draft');
         path('M465 525V562Q465 574 453 574H167Q155 574 155 562V525','draft');
         mark(310,574,'草稿验证','pink');
+        mark(169,406,'主干特征');mark(460,406,'L92 – 94','pink');
         if(mobile){
           for(const p of nodes){p.y*=1.26;p.h*=1.26}
           for(const p of labels)p.y*=1.26;
@@ -437,7 +438,7 @@
       case 'swa':return flow([x,qkv,['ring','环形 KV 缓存','缓存 512 个位置'],
         ['window','因果滑动窗口','[p − 511, p]'],gateRow,proj,y],[[1,3,-1],[0,4,1,'shared']]);
       case 'sparse':return flow([x,[qkv,['indexer','块索引器','8 位 → 1 个摘要']],
-        [['raw','原始 KV 缓存','4 组 · 按词元保留'],['select','选块与回读','每组 Top-512 + 当前块']],
+        [['raw','原始 KV 缓存','4 组 · 按词元保留'],['select','选块回读','Top-512 + 当前块']],
         ['read','逐词元注意力','每组至多 4,104 位'],gateRow,proj,y],[[1,3,-1],[0,4,1,'shared']]);
       case 'index':{
         tensor(288,46,'归一化输入','[T, 4,096]',260);
@@ -484,6 +485,25 @@
   }
 
   registerModel({
+    highlights:[['稀疏选块','blocks','current',3],['分组打分','index','pool',3],['逐层精度','layer','ff',87]],
+    guide(view,i){
+      if(view==='layer'){
+        const l=layers[i];
+        return layerGuide(view,[[2,'稠密'],[3,'MoE'],[87,'FP8'],[88,'BF16'],[91,'稠密']],
+          'L'+i+' · '+l.mode+' · '+(l.moe?'路由专家':'稠密矩阵')+'以 '+l.prec+' 存储。'+(l.moe?'共享专家为 BF16。':''));
+      }
+    },
+    examples:{blocks:{
+      label:'位置 p',min:0,max:tc.max_position_embeddings-1,initial:8194,
+      presets:[[2,'首块'],[8194,'跨块'],[8199,'满块']],
+      run(p){
+        const b=Math.floor(p/8),keep=Math.min(512,b),tail=p%8+1,count=keep*8+tail;
+        return {mask:{label:'当前块',count:8,used:tail},note:'从 0 编号。当前块不占历史名额，每组读取 '+keep+' × 8 + '+tail+' = '+fmt(count)+' 个位置。',
+          first:{label:'位置 p = '+fmt(p),sub:fmt(b)+' 个完整历史块'},
+          sub:{top:keep+' × 8 = '+fmt(keep*8)+' 位',current:fmt(b*8)+(tail>1?' – '+fmt(p):'')+(p<100000?' · 共 '+tail+' 位':''),gather:fmt(keep*8)+' + '+tail+' = '+fmt(count)+' 位'},
+          rows:[['当前位置 p',fmt(p)],['当前块前缀',tail+' 位'],['每组可见位置',fmt(count)]]};
+      }
+    }},
     id:'step-5',name:'Step 5',logo:'stepfun',series:'StepFun',released:'2026-12-01',
     summary:'600B · 27B 激活 · Sparse GQA · Preview 参考',
     about:'阶跃星辰在 Step 5 发布说明中确认沿用 Step 5 Preview 的架构。图中定量数据、层级与权重以公开 Preview FP8 检查点 '+sha.slice(0,7)+' 为准。正式版的具体权重尚未单独核实。图示使用从 0 开始的层号，MTP 另列。',

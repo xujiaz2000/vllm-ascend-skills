@@ -65,3 +65,11 @@ function graphKit(){
   const finish=(width=W,height=H)=>({W:width,H:height,nodes,edges,labels,groups});
   return {nodes,edges,labels,groups,node,n,tensor,mark,path,line,arc,branch,chain,finish};
 }
+
+// A shortcut can stay in the current diagram or follow a different type of layer.
+function layerGuide(view,steps,note,label='代表层'){
+  const options=steps.map(([layer,caption,target=view,node,title])=>({
+    label:title??'L'+layer,caption,layer,view:target,node
+  }));
+  return {options,label,note};
+}
