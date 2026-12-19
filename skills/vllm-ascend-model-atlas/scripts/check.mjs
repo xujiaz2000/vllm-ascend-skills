@@ -251,6 +251,36 @@ if(registry.has('deepseek-v4.1-flash')&&!registry.get('deepseek-v4.1-flash').fro
   const {layers,views,startNode,makeGraph,catalog,weights:{shard}}=models.get('deepseek-v4.1-flash');
   const matches = new Set(), eqs = new Set(), weights = new Set(), snippets = new Set();
   assert.equal(layers.length,40);
+  const hostModel=model.id;
+  switchModel('deepseek-v4.1-flash');
+  const overview=makeGraph('overview',2);
+  assert.equal(overview.labels.filter(t=>t.text==='[B, S, 4, H]').length,3);
+  const entry=catalog(2,0,0,'overview').ced;
+  assert.equal(entry.open,'ced');
+  assert.equal(entry.ins.map(p=>p[1]).join(','),'B S C H,B S C');
+  assert(entry.w.some(w=>w.key==='layers.20.attn.compressor.wkv.weight'));
+  assert(entry.w.some(w=>w.key==='layers.19.hc_ffn_fn'));
+  go('ced','cedLocal',20);
+  for(const [button,id,count,active] of [[1,'cedDecode',1,1],[2,'cedFull',16,16],[0,'ced',16,1]]){
+    actions.variant(button);
+    const url=new URLSearchParams(location.hash.slice(1));
+    assert.equal(url.get('view'),id);assert.equal(url.get('op'),'cedLocal');
+    readURL();
+    assert.equal(view,id);assert.equal(selected,'cedLocal');
+    const scope=op=>graph.nodes.find(n=>n.id===op).segments;
+    assert.equal(scope('cedGlobal').active,count);
+    assert.equal(scope('cedLocal').count,count);assert.equal(scope('cedLocal').active,active);
+    assert.equal(mods.cedDecoder.outs[0][1],mods.out.ins[0][1]);
+  }
+  for(const term of ['CED','Causal Encoder-Decoder','SWA Bounded Replay','预填充','重放','跨层复用']){
+    searchResults(term);
+    assert(searchItems.some(r=>r.dest&&['ced','cedFull','cedDecode','csa2'].includes(r.dest[0])),term);
+  }
+  go('ced','cedDecoder',20);expand();
+  assert.equal(view,'csa2');assert.equal(layer,25);
+  selectNode('traceIndex',false);expand();
+  assert.equal(view,'attention');assert.equal(layer,24);assert.equal(selected,'index');
+  switchModel(hostModel);
   const types=layers.map(l=>l.mode);
   assert.equal(types.filter(t=>t==='Full').length,4);
   assert.equal(types.filter(t=>t==='SWA').length,2);
@@ -259,6 +289,21 @@ if(registry.has('deepseek-v4.1-flash')&&!registry.get('deepseek-v4.1-flash').fro
   for (const l of layers){
     assert.equal(l.kv,tc.kv_source_layer_ids.filter(i=>i<=l.id).at(-1));
     assert.equal(l.idx,tc.index_source_layer_ids.filter(i=>i<=l.id).at(-1));
+    const trace=catalog(l.id,0,0,'csa2');
+    const nodes=makeGraph('csa2',l.id).nodes.map(n=>n.id);
+    assert.equal(trace.traceLocal.openLayer,l.id);
+    assert.equal(nodes.includes('traceKV'),l.kv!=null);
+    assert.equal(nodes.includes('traceIndex'),l.idx!=null);
+    assert.equal(nodes.includes('tracePool'),l.kv===20);
+    if(l.ratio){
+      assert.equal(trace.traceKV.openLayer,l.kv);
+      assert.equal(trace.traceIndex.openLayer,l.idx);
+      const mask=m=>m.ins.some(([name,shape])=>name==='候选掩码'&&shape==='B S M');
+      assert.equal(mask(trace.traceIndex),l.idx>20);
+      const attn=catalog(l.id,0,0,'attention');
+      assert.equal(mask(attn.index),l.mode==='Reindex');
+      assert.equal(mask(attn.attention),l.mode==='Reindex');
+    }
     for (const view of Object.keys(views)){
       if(view==='memory'&&!l.mem)continue;
       const cat=catalog(l.id,383,31,view);

@@ -27,7 +27,7 @@ python "<skill>/scripts/render.py" --model DeepSeek-V4.1-Flash -o "DeepSeek-V4.1
 
 | 系列 | 内置型号 | 阅读提示 |
 | --- | --- | --- |
-| DeepSeek | DeepSeek-V4.1-Flash、DeepSeek-V4-Pro、DeepSeek-V4-Flash | V4.1 的因果编码器和解码器有跨层复用。V4 的两个型号独立读取各自的压缩配置。 |
+| DeepSeek | DeepSeek-V4.1-Flash、DeepSeek-V4-Pro、DeepSeek-V4-Flash | V4.1 的 CED 执行路径与 CSA2 跨层复用可分别展开。V4 的两个型号独立读取各自的压缩配置。 |
 | Qwen | Qwen4-35B-A3B、Qwen3.8-Flash-Next | 保留具体检查点名称。Flash-Next 为架构预览。仅提供系列名时先识别目标变体。 |
 | Kimi | Kimi K3.1 Pro | 可从调度表对照 KDA、Gated DSA 和专家路径。 |
 | GLM | GLM-5.4、GLM-5.3-Flash、GLM-5.3 | 5.4 的 78 个物理层展开为 106 步，缺少完整权重索引。5.3 与 5.3-Flash 有各自的配置和索引。 |
@@ -36,6 +36,12 @@ python "<skill>/scripts/render.py" --model DeepSeek-V4.1-Flash -o "DeepSeek-V4.1
 | StepFun | Step 5 | 支持 `step5`。正式版沿用 Preview 架构，参数与权重取自公开 Preview。L0–91 为主干，L92–94 为 MTP。L3 可追踪分组稀疏选块。 |
 
 按图谱内各模型的资料版本标注公开实现、参考后端、说明性伪代码和未披露参数。需要昇腾实现时核对目标 vLLM Ascend 版本的实际执行路径，避免把其他后端代码标成 NPU 实现。
+
+### DeepSeek-V4.1-Flash 的 CED 与 CSA2
+
+- 打开 `#model=deepseek-v4.1-flash&view=ced`，用同一条 2,048 token 示例对照有界预填充、单步解码和全量预填充。保留 L19 四路残差及其混合系数到 L20 投影的路径。区分解码器全长 KV 写入与末尾 128 个位置的有界重放，并标明后者是部署时的近似优化。
+- 打开 `#model=deepseek-v4.1-flash&view=csa2&layer=25`，追踪主 KV、索引键、候选掩码、Top-K 与当前层局部路径。层间来源由配置推导。对照 L20 首次选位、L24 池内重选和 L25 复用。
+- 为其他型号新增执行视图时，在模型定义中声明可选的 `viewControls` 和 `viewDefaults`。每个视图按现有方式提供节点、数据与链接，供搜索、分享、演示和可选助手读取。
 
 ## 网站与可选助手
 
@@ -51,4 +57,4 @@ python "<skill>/scripts/render.py" --model DeepSeek-V4.1-Flash -o "DeepSeek-V4.1
 node "<skill>/scripts/check.mjs" "DeepSeek-V4.1-Flash-Atlas.html" DeepSeek-V4.1-Flash
 ```
 
-检查器核对首屏、菜单分组和日期排序、模型切换、层级跳转、图形边界、公式与权重。新增或修改模型后，在浏览器抽查总览、代表层、公式和实现。可用独立目录的回环预览测试，结束后关闭。交付时说明单击查看详情、双击展开模块，按 M 选择系列与型号。说明资料缺口和未能实际验证的功能。
+检查器核对首屏、菜单分组和日期排序、模型切换、层级跳转、图形边界、公式与权重。内置 DeepSeek-V4.1-Flash 还会核查 CED 阶段、搜索、跨层来源与候选掩码。新增或修改模型后，在浏览器抽查总览、代表层、公式和实现。可用独立目录的回环预览测试，结束后关闭。交付时说明单击查看详情、双击展开模块，按 M 选择系列与型号。说明资料缺口和未能实际验证的功能。

@@ -57,7 +57,7 @@ function readURL(){
   if(next!==model)activate(next);
   view=Object.hasOwn(views,p.get('view'))?p.get('view'):'overview';
   const step=model.stepNumbers&&p.has('step')?Number(p.get('step'))-1:p.get('layer');
-  layer=model.resolveLayer(view,step==null?model.defaultLayer:bounded(step,layers.length-1));
+  layer=model.resolveLayer(view,step==null?(model.viewDefaults?.[view]??model.defaultLayer):bounded(step,layers.length-1));
   expert=bounded(p.get('expert'),(model.expertCount||1)-1);
   vision=bounded(p.get('vit'),(model.visionCount||1)-1);
   selected=p.get('op');tab=bounded(p.get('tab'),3);
@@ -306,6 +306,18 @@ function navigation(){
     </div>`;
   $('.nav-scroll').scrollTop=prev;
 }
+function currentControl(){
+  return model.viewControls?.find(group=>group.options.some(o=>o.view===view));
+}
+function viewControls(){
+  const group=currentControl();
+  if(!group)return '';
+  const buttons=group.options.map(({label,caption,view:id,layer:i},index)=>{
+    const active=view===id&&(i==null||i===layer);
+    return `<button ${act('variant',index)} aria-pressed="${active}">${esc(label)}${caption?` <span>${esc(caption)}</span>`:''}</button>`;
+  });
+  return `<div class="view-options" role="group" aria-label="${esc(group.label)}">${buttons.join('')}</div>`;
+}
 function toolbar(){
   const up=view==='overview'?'':model.route(view,layer)[0];
   const l=layers[layer];
@@ -320,7 +332,7 @@ function toolbar(){
   bar.innerHTML=`${tool('nav','打开目录','panel','nav-open')}
     <div class="crumb">${up?`<button ${act('up',up,'back')} title="返回${esc(views[up])}">${icon('left',17)}<span>${up===model.entry?'层结构':esc(views[up])}</span></button><i>/</i>`:icon('graph',19)}<h1>${esc(name)}</h1></div>
     ${choose}${isLayer()?`<button class="mode ${l.color}" data-do="schedule">${esc(l.mode)}</button>`:''}
-    <div class="bar-actions"><button data-do="play" class="demo" title="逐步演示数据流">${icon('play',14)}<span>数据流演示</span></button>${tool('focus','专注模式','focus','focusbtn')}${tool('restore','退出专注模式','shrink','restorebtn')}</div>`;
+    <div class="bar-actions"><button data-do="play" class="demo" title="逐步演示数据流">${icon('play',14)}<span>数据流演示</span></button>${tool('focus','专注模式','focus','focusbtn')}${tool('restore','退出专注模式','shrink','restorebtn')}</div>${viewControls()}`;
 }
 function draw(){
   const narrow=viewport.clientWidth<560;
@@ -341,12 +353,13 @@ function draw(){
   const edgeColors=['','shared','skip','draft'];
   const svg=`<svg width="${W}" height="${H}" class="wires" aria-hidden="true"><defs>${edgeColors.map(k=>`<marker id="end${k}" viewBox="0 0 9 9" markerWidth="7" markerHeight="7" refX="8" refY="4.5" orient="auto"><path class="tip ${k}" d="M0 0 9 4.5 0 9 L2 4.5Z"/></marker>`).join('')}</defs>
     ${edges.map(e=>`<path class="edge ${e.kind}" d="${e.d}" transform="${e.t||''}" marker-end="url(#end${e.kind})"/>`).join('')}</svg>`;
-  const bodies=nodes.map(({x,y,h,w,id,label,sub,kind,extra})=>{
+  const bodies=nodes.map(({x,y,h,w,id,label,sub,kind,extra,segments})=>{
     const data=mods[id],tag=id?'button':'div';
     const content=kind==='main'?art(data.art||id,data.tone,id):data?icon(data.ic,23):'';
     const more=data?.open&&data.open!==view;
+    const strip=segments?`<span class="scope-strip" aria-hidden="true">${Array.from({length:segments.count},(_,i)=>i>=segments.count-segments.active?'<i class="active"></i>':'<i></i>').join('')}</span>`:'';
     return `<${tag} style="left:${x-w/2}px;top:${y-h/2}px;width:${w}px;height:${h}px" class="block ${kind} ${data?.tone||''}" ${id?`data-do="node" data-val="${id}" aria-label="${esc(label)} ${esc(sub)}" title="${esc(label)} · 单击查看详情${more?'，双击展开':''}"`:''}>
-    ${content}<span class="block-label"><b>${esc(label)}</b><span>${esc(sub)}</span></span>${extra?`<em>${esc(extra)}</em>`:''}
+    ${content}<span class="block-label"><b>${esc(label)}</b><span>${esc(sub)}</span>${strip}</span>${extra?`<em>${esc(extra)}</em>`:''}
     ${more&&kind==='op'?icon('expand',15):''}</${tag}>`
   }).join('');
   world.innerHTML=groups.map(([a,b,w,h,title])=>`<div class="outline" style="left:${a}px;top:${b}px;width:${w}px;height:${h}px"><span>${title}</span></div>`).join('')+svg+bodies+labels.map(m=>`<span class="edge-label ${m.tone}" style="left:${m.x}px;top:${m.y}px">${m.text}</span>`).join('');
@@ -533,7 +546,7 @@ function inspector(){
   const badge=tag?`<span class="id-tag ${m.tone}">${esc(tag)}</span>`:'';
   const tabs=['概览',model.weights?'I/O 与权重':'I/O 与维度','公式',model.codeLabel||'伪代码'];
   const open=m.open&&m.open!==view;
-  const next=open?(full?'展开层内结构':m.open===model.entry?'展开层结构':'展开模块'):'';
+  const next=open?esc(m.openLabel||(full?'展开层内结构':m.open===model.entry?'展开层结构':'展开模块')):'';
   panel.innerHTML=`<div class="detail-head">
      <div class="panehead"><h2>模块详情</h2>${longTitle?badge:''}<span>${tool('share','复制当前视图链接','link','', '',17)}${tool('dismiss','关闭详情','close','detail-close')}</span></div>
      <div class="identity ${m.tone}"><div class="glyph">${icon(m.ic,23)}</div>
@@ -617,7 +630,7 @@ function buildSearch(){
   const samples=model.searchLayers||[model.defaultLayer,...(model.bands||[]).map(b=>b.from),...layers.filter((l,i)=>i===0||layers[i-1].mode!==l.mode).map(l=>l.id)];
   for(const id of Object.keys(views)){
     const lay=model.layerViews.includes(id);
-    const candidates=lay?[...new Set([...samples,model.levels(id)[0]?.id])].filter(i=>i!=null&&model.validLayer(id,i)):[model.defaultLayer];
+    const candidates=lay?[...new Set([...samples,model.levels(id)[0]?.id])].filter(i=>i!=null&&model.validLayer(id,i)):[model.viewDefaults?.[id]??model.defaultLayer];
     const modes=new Set();
     for(const l of candidates){
       const label=layers[l]?.mode||'';
@@ -631,7 +644,7 @@ function buildSearch(){
         if(seen.has(key))continue;
         seen.add(key);
         index.push({title:d.title+' · '+d.en,sub:views[id]+(lay?' · '+level(l):''),ic:d.ic,
-          terms:[item.label,d.desc,d.w.map(w=>w.key).join(' '),...d.rows.flat()].join(' '),dest:[id,item.id,l]});
+          terms:[item.label,d.keywords,d.desc,d.w.map(w=>w.key).join(' '),...d.rows.flat()].join(' '),dest:[id,item.id,l]});
       }
     }
   }
@@ -693,6 +706,12 @@ const actions={
 
   layer:i=>{closeModal();go(...layerTarget(+i))},
   source:i=>go(...mods[selected].sources[i].slice(1)),
+  variant:i=>{
+    const option=currentControl()?.options[+i];
+    if(!option)return;
+    go(option.view,selected,option.layer??layer,true);
+    bar.querySelector('[data-do="variant"][aria-pressed="true"]')?.focus({preventScroll:true});
+  },
   nextLayer:()=>layerStep(1),prevLayer:()=>layerStep(-1),
   node:id=>{stopTour();selectNode(id);navigation()},
   share:()=>copyText(location.href),copy:v=>copyText(v),copySnippet:i=>copyText(snippetText(mods[selected].snips[i])),
@@ -755,6 +774,11 @@ window.addEventListener('keydown',e=>{
   if(e.key==='0')fit(true);
   if(e.key==='['&&isLayer())layerStep(-1);
   if(e.key===']'&&isLayer())layerStep(1);
+  if(e.target.matches('[data-do="variant"]')&&['ArrowLeft','ArrowRight'].includes(e.key)){
+    e.preventDefault();
+    const n=currentControl().options.length;
+    actions.variant((+e.target.dataset.val+(e.key==='ArrowLeft'?n-1:1))%n);
+  }
   if(e.target.matches('[role=tab]')&&['ArrowLeft','ArrowRight'].includes(e.key))actions.tab((tab+(e.key==='ArrowLeft'?3:1))%4);
 });
 const pointers=new Map();
