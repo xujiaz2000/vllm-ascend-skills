@@ -389,7 +389,7 @@ function draw(){
     // Preserve connector endpoints while giving tall phone screens larger tap targets.
     const k=Math.min(1.35,(viewport.clientHeight-62)*graph.W/Math.max(1,viewport.clientWidth*graph.H));
     if(k>1.05){
-      for(const n of graph.nodes){n.y*=k;n.h*=k}
+      for(const n of graph.nodes){n.y*=k;n.h*=k;if(n.instant!=null)n.instant*=k}
       for(const m of graph.labels)m.y*=k;
       for(const g of graph.groups){g[1]*=k;g[3]*=k}
       for(const e of graph.edges)e.t='scale(1 '+k+')';
@@ -397,7 +397,7 @@ function draw(){
     }
   }
   const {W,H,nodes,edges,labels,groups}=graph;
-  world.style.width=W+'px'; world.style.height=H+'px';world.className='view-'+view;
+  world.style.width=W+'px'; world.style.height=H+'px';world.className='view-'+view+(graph.timeline?' timeline':'');
   const edgeColors=['','shared','skip','draft'];
   const svg=`<svg width="${W}" height="${H}" class="wires" aria-hidden="true"><defs>${edgeColors.map(k=>`<marker id="end${k}" viewBox="0 0 9 9" markerWidth="7" markerHeight="7" refX="8" refY="4.5" orient="auto"><path class="tip ${k}" d="M0 0 9 4.5 0 9 L2 4.5Z"/></marker>`).join('')}</defs>
     ${edges.map(e=>`<path class="edge ${e.kind}" d="${e.d}" transform="${e.t||''}" marker-end="${e.marker===false?'none':'url(#end'+e.kind+')'}"/>`).join('')}</svg>`;
@@ -418,6 +418,7 @@ function draw(){
   else if(view!=='overview'&&nodes.some(n=>n.kind==='external'))keys.push(['external-key','外部输入']);
   if(draft)keys.push(['draft-key','草稿分支']);
   if(edges.some(e=>e.kind==='skip')&&!shared&&!draft)keys.push(['skip-key','旁路']);
+  if(graph.timeline)keys.splice(0,keys.length,['reuse','跨流依赖'],['','执行顺序']);
   $('#key').innerHTML=keys.map(([cls,name])=>'<span class="'+cls+'"><b></b>'+esc(name)+'</span>').join('');
   manual=false;fit();
 }
@@ -457,7 +458,15 @@ function centerCurrent(always=false){
   }
 }
 function highlight(){
+  // Timeline nodes carry a logical instant in canvas coordinates, never a measured duration.
+  const phases=graph.timeline?new Map(graph.nodes.map(n=>[n.id,n])):null;
+  const now=phases?.get(selected)?.instant;
+  if(now!=null)world.style.setProperty('--instant',now+'px');
   for(let btn of $$('#world button')){
+    if(phases){
+      const n=phases.get(btn.dataset.val);
+      btn.classList.toggle('concurrent',Math.abs(now-n.y)<=n.h/2);
+    }
     const match=btn.dataset.val===selected;
     btn.classList.toggle('selected',match);btn.setAttribute('aria-pressed',String(match));
   }

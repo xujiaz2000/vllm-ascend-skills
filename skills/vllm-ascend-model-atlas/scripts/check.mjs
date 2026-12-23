@@ -278,6 +278,70 @@ for(const m of registry.values()){
     assert.equal(m.layers.length,106);assert.equal(m.layers.filter(l=>l.own).length,21);
     for(let i=26;i<54;i++)assert.equal(m.layers[i].l,m.layers[i+28].l);
   }
+  if(!m.fromData&&m.id==='minimax-m4'){
+    assert.equal(m.series,'MiniMax');
+    assert(!m.weights&&m.weightNote?.trim(),'M4 should explain the missing weight index');
+    assert.equal(m.layers.length,68);
+    for(const [i,l] of m.layers.entries()){
+      assert.equal(l.kind,i<4?'Dense':'MoE');
+      assert.equal(l.src,i<2?i:i-2);
+      const ahead=m.makeGraph('ahead',i).nodes;
+      assert.equal(ahead.some(n=>n.id==='prefetch'),i>=2,'M4 lookahead L'+i);
+    }
+    const a=m.config['MSA2 主路'],ff=m.config['前馈'];
+    assert.equal(m.symbols.H[0],7168);
+    assert.equal(ff['路由专家'],384);assert.equal(ff['文本每次选择'],4);
+    assert.equal(ff['共享专家'],1);assert.equal(ff['专家中间宽度'],5120);
+    assert.equal(a['查询头数'],128);assert.equal(a['共享 KV 头数'],1);
+    assert.equal(a['Q / K 维度'],256);assert.equal(a['旋转维度'],64);assert.equal(a['V 维度'],192);
+    assert.equal(a['每块 token 数'],16);assert.equal(a['选块上限'],128);
+    assert.equal(a['每查询预算'],2048);
+    const {indexer,kv}=m.examples;
+    assert.equal(indexer.min,1);assert.equal(indexer.max,1000000);
+    // T includes the current position. A full local block uses all 16 slots.
+    for(const [t,visible] of [[1,1],[16,16],[17,17],[2048,2048],[2049,2033],[8195,2035],[1000000,2048]]){
+      const d=indexer.run(t);
+      assert.equal(d.mask.count,16);assert.equal(d.mask.used,t%16||16);
+      assert(d.rows.some(([,v])=>v===visible.toLocaleString('en-US')),'M4 visible positions at T='+t);
+    }
+    for(const missed of [0,3,16]){
+      const size=kv.run(missed).sub.kvSSD.match(/(\d+) KiB$/);
+      assert.equal(Number(size?.[1]),4*missed,'M4 SSD read size');
+    }
+    for(const narrow of [false,true]){
+      const index=m.makeGraph('indexer',6,narrow).nodes;
+      for(const [id,k] of [['idxQuery',16],['idxKey',16],['idxPool',4]]){
+        assert.equal(index.find(n=>n.id===id).segments.count,k,id);
+      }
+      const compare=m.makeGraph('compare',6,narrow).nodes;
+      for(const key of ['Stack','Vision','Index','Block','KV','MoE','Draft']){
+        const left=compare.find(n=>n.id==='cmp3'+key),right=compare.find(n=>n.id==='cmp4'+key);
+        assert(left.x<right.x&&left.y===right.y,'M4 comparison '+key);
+      }
+    }
+    const variants=m.viewControls.find(g=>g.options.some(o=>o.view==='timeline'));
+    for(const v of ['timeline','late','hit']){
+      assert(variants.options.some(o=>o.view===v),'M4 timeline option '+v);
+      const chart=m.makeGraph(v,6);
+      assert(chart.timeline);
+      const steps=new Set(chart.nodes.map(n=>n.id));
+      let prev=-1;
+      for(const n of chart.nodes){
+        assert(n.instant>prev&&Math.abs(n.instant-n.y)<=n.h/2,v+' playhead '+n.id);
+        prev=n.instant;
+      }
+      const phase=id=>chart.nodes.find(n=>n.id===id);
+      if(v!=='hit'){
+        const read=phase('timeSSD');
+        assert(Math.abs(phase('timeAttn').instant-read.y)<=read.h/2,v+' overlap');
+        assert(phase('timeCheck').instant<phase('timeUse').instant);
+        if(v==='late')assert(phase('timeWait').instant<phase('timeCheck').instant);
+      }
+      for(const id of ['timeSubmit','timeSSD','timeCheck'])assert.equal(steps.has(id),v!=='hit',v+' '+id);
+      assert.equal(steps.has('timeWait'),v==='late');
+      assert(steps.has('timeUse'));
+    }
+  }
   console.log(m.name,{views:Object.keys(m.views).length,modules:ids.size,formulas:eqs.size,implementations:snips.size,steps:m.layers.length,keys:keys.length,bytes});
 }
 

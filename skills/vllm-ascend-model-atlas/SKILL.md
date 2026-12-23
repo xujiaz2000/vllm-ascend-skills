@@ -32,7 +32,7 @@ python "<skill>/scripts/render.py" --model DeepSeek-V4.1-Flash -o "DeepSeek-V4.1
 | Kimi | Kimi K3.1 Pro | 可从调度表对照 KDA、Gated DSA 和专家路径。 |
 | GLM | GLM-5.4、GLM-5.3-Flash、GLM-5.3 | 5.4 的 78 个物理层展开为 106 步，缺少完整权重索引。5.3 与 5.3-Flash 有各自的配置和索引。 |
 | MiMo | MiMo-V2.6-Flash、MiMo-V2.6-Pro | 分片映射采用首发 RL 版本，区分主干、多词预测与 DFlash 草稿网络。 |
-| MiniMax | MiniMax-M3.1-Flash | 可追踪稀疏选块、专家路由及 DSpark。 |
+| MiniMax | MiniMax M4、MiniMax-M3.1-Flash | M4 依据技术报告展示 MSA2、分模态路由和 MFlashKV，暂无公开权重索引。M3.1 Flash 可查主模型与 DSpark 权重。 |
 | StepFun | Step 5 | 支持 `step5`。正式版沿用 Preview 架构，参数与权重取自公开 Preview。L0–91 为主干，L92–94 为 MTP。L3 可追踪分组稀疏选块。 |
 
 按图谱内各模型的资料版本标注公开实现、参考后端、说明性伪代码和未披露参数。需要昇腾实现时核对目标 vLLM Ascend 版本的实际执行路径，避免把其他后端代码标成 NPU 实现。
@@ -40,8 +40,18 @@ python "<skill>/scripts/render.py" --model DeepSeek-V4.1-Flash -o "DeepSeek-V4.1
 ### 逐层阅读与选块示例
 
 - 每款内置模型在总览提供三个直达入口。用代表层按钮对照不同注意力、前馈或循环路径。GLM-5.4 用 `step` 区分同一物理层的两次执行。其余型号沿用 `layer`。
-- Qwen 的微块索引和 GLM-5.3-Flash 的四键池化使用可见长度 T。MiniMax 与 Step 5 的选块使用从 0 开始的位置。输入后点击「计算」或按回车，检查整块、尾段和每组可见位置数。可用 `example` 保存数值。示例只计算候选数，不声称知道实际稀疏打分。
+- Qwen 的微块索引、GLM-5.3-Flash 的四键池化和 MiniMax M4 的压缩索引使用可见长度 T。MiniMax-M3.1-Flash 与 Step 5 的选块使用从 0 开始的位置。输入后点击「计算」或按回车，检查整块、尾段和每组可见位置数。可用 `example` 保存数值。示例按预算计算可见位置，具体块号取决于模型打分。
 - 维护内置图谱时，可在模型定义中使用 `highlights` 指定总览入口、`guide(view,i)` 指定代表层、`examples` 定义可调数值与计算过程。检查入口目标、数值上下界、首块和满预算边界。页面与离线模板应同步，保留各自的图标和文本转义逻辑。
+
+### MiniMax M4 与 M3.1 Flash
+
+运行 `$vllm-ascend-model-atlas 将 MiniMax M4 模型结构可视化呈现`。依据 [MiniMax 官方报告](https://github.com/MiniMax-AI/MiniMax-M4)图 3、图 11 和 §4.2。更新模型时重新核对权重发布状态，避免将其他型号的权重名或本地块数填入 M4。
+
+- 打开 `#model=minimax-m4&view=compare` 并排阅读两代结构。M3.1 Flash 的 4 个组各选最多 16 块，每块 128 个位置。M4 的 128 个查询头共用最多 128 块，每块 16 个位置。每头预算均为 2,048 个位置。
+- 在 `#model=minimax-m4&view=ahead&layer=2` 查看第一次前瞻。L0–1 用本层输入，L2 起读取前两层的注意力后残差。L4 起才切换到 MoE。文本按 token 选专家，视觉按连续片段由专家选择位置。
+- 在 `#model=minimax-m4&view=kv` 调整历史缺块数，随后用 `view=timeline` 对照读取按时完成、迟到和全部命中。示例按每个 8 位主 KV 块 4 KiB 计算，时序图只表示依赖关系。M4 的实现片段是依据报告整理的伪代码。
+
+- 在内置模型中复用时序图时，给 `graphKit().finish()` 的结果增加 `timeline: true`，使用 `phase` 节点。按时间顺序排列节点，用 `instant` 指定节点范围内的纵坐标。演示游标会同时点亮该高度上的所有阶段。场景切换沿用 `viewControls`，无需修改助手。
 
 ### DeepSeek-V4.1-Flash 的 CED 与 CSA2
 

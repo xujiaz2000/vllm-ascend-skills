@@ -27,6 +27,7 @@ BUILTINS = {
     "GLM-5.3": ("glm53", "glm"),
     "MiMo-V2.6-Flash": ("mimo", "mimo"),
     "MiMo-V2.6-Pro": ("mimo", "mimo"),
+    "MiniMax M4": ("minimax4", "minimax"),
     "MiniMax-M3.1-Flash": ("minimax31", "minimax"),
     "Step 5": ("step5", "stepfun"),
 }
