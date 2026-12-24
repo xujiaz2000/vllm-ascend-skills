@@ -1,6 +1,6 @@
 ---
 name: vllm-ascend-perf-tester
-description: 使用 AISBench 测试 vLLM Ascend 在线服务。支持基础稳态、预热共享前缀测纯 D、用 DecodeBenchConnector 模拟历史 KV 在单机 D-only 测纯 D，以及按 TTFT 和前缀命中率测纯 P。支持 TPOT 门槛和自定义负载，先列参数与计划，确认后执行并交付宿主机 aisbench.log。
+description: 使用 AISBench 测试 vLLM Ascend 在线服务。支持基础稳态、预热共享前缀测纯 D、用 DecodeBenchConnector 模拟历史 KV 在单机 D-only 测纯 D，以及按 TTFT 搜索纯 P 的最大实测完成 QPS（关闭前缀缓存或指定命中率）。支持 TPOT 门槛和自定义负载，先列参数与计划，确认后执行并交付宿主机 aisbench.log。
 ---
 
 # vLLM Ascend 性能测试
@@ -11,7 +11,7 @@ description: 使用 AISBench 测试 vLLM Ascend 在线服务。支持基础稳�
 | --- | --- |
 | 指定模拟历史 KV、`DecodeBenchConnector` 或单机 D-only 测纯 D | 单机全部参测卡做 Decode。先验证设备上的历史 KV，再用 AISBench 固定一批请求，在同一纯 Decode 窗口测 TPOT 和系统输出吞吐。追加 TPOT 门槛时仍用此方法。[模拟历史 KV 测试指南](references/decode-bench.md) |
 | 纯 D / Decode，未指定方法或指定高前缀命中，含“卡 xx ms TPOT” | 预热共享前缀后持续解码。指定 TPOT 上限时搜索达标并发，正式复测后交付 TPOT 和系统输出吞吐。[共享前缀测试指南](references/pure-decode.md) |
-| 纯 P / Prefill，含“卡 xx s TTFT，前缀命中率 xx%” | 控制输入中已缓存的比例，每请求输出 1 token。测不限速基线，再限速实测，交付同一统计窗口的 TTFT 和完成 QPS。[纯 P 测试指南](references/pure-prefill.md) |
+| 纯 P / Prefill，含单机模拟 P、卡 TTFT 或指定前缀命中率 | 流式输出 1 token。固定发速直接测。求最大值时从不限速基线双向搜索，按多轮达标的完成 QPS 选点，检查排队是否持续增长。[纯 P 测试指南](references/pure-prefill.md) |
 
 ## 先给调用者一份可执行的计划
 
@@ -58,6 +58,6 @@ description: 使用 AISBench 测试 vLLM Ascend 在线服务。支持基础稳�
 python3 /path/to/check_run.py "$EXP_DIR/performances/vllm-api-stream-chat/gsm8k.json" --requests 128
 ```
 
-校验全程唯一请求数、成功和失败数、各请求实际输入输出长度，注明指标窗口、该窗口样本数和实测并发。将聊天模板渲染后的实测长度与约定目标一起报告。按原生 JSON 取系统吞吐，按同目录 CSV 的相同阶段取延迟并保留单位。输出只有 1 token 时，TPOT 无有效解码间隔。对于其他格式或多轮测试，按实际的运行标识逐轮核对相同证据。
+校验全程唯一请求数、成功和失败数、各请求实际输入输出长度，注明指标窗口、该窗口样本数和实测并发。将聊天模板渲染后的实测长度与约定目标一起报告。按原生 JSON 取系统吞吐，按同目录 CSV 的相同阶段取延迟并保留单位。纯 P 全程指标可按指南用逐请求时间戳复核。输出只有 1 token 时，TPOT 无有效解码间隔。对于其他格式或多轮测试，按实际的运行标识逐轮核对相同证据。
 
 最终先给出**评测主机和宿主机上可读的正式轮 `aisbench.log` 绝对路径**，通常为 `<工作路径>/aisbench_output/<实验标识>/aisbench.log`。若工具版本仅在当前目录生成日志，将它复制到正式轮实验目录并验证可读。共享目录写满时可改用宿主机可写盘，交付实际落盘路径。给出全程成功/失败数、指标窗口和样本数、实际并发、关键指标与服务最终健康状态。搜索时逐点列出负载、实测指标、达标情况及对应日志；无达标点或证据不足时，给出已测边界、原因和日志。
